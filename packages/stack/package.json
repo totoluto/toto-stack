@@ -92,7 +92,7 @@
     "express-session": "^1.19.0",
     "helmet": "^8.3.0",
     "node-cron": "^4.6.0",
-    "nodemailer": "^10.5.0",
+    "nodemailer": "^10.6.1",
     "pino": "^10.4.0",
     "qrcode": "^1.5.4",
     "zod": "^4.6.6"
@@ -110,7 +110,7 @@
     "happy-dom": "^21.0.4",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
-    "react-router": "^8.5.0",
+    "react-router": "^8.5.2",
     "supertest": "^7.3.2",
     "tsdown": "0.23.7",
     "typescript": "^6.0.3",
