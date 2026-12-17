@@ -40,7 +40,7 @@
     "react-router": "^8.5.0",
     "tsx": "^4.23.15",
     "typescript": "^6.0.3",
-    "vite": "^8.3.8"
+    "vite": "^8.4.4"
   },
   "overrides": {
     "mariadb": "^3.5.4",
