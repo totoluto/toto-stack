@@ -1,14 +1,13 @@
 import { BaseRoute } from "@server/routes/BaseRoute";
 import {respond} from "@server/libs/utils/helpers";
-import {Dependencies} from "@server/libs/Dependencies";
+import type {AuthService} from "@server/libs/security/AuthService";
 import {noPayloadSchema} from "@server/libs/security/validation";
 import {rejectBearer} from "@server/libs/security/routeGuards";
 import {UserStatusType} from "@shared/types/user";
 
 export class LogoutRoute extends BaseRoute {
-
-    constructor(dependencies: Dependencies) {
-        super("/auth/logout", dependencies, {auth: false});
+    constructor(private readonly authService: AuthService) {
+        super("/auth/logout", {auth: false});
     }
 
     protected registerRoutes(): void {

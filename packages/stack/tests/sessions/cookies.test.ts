@@ -41,7 +41,7 @@ class Jar {
 describe("session cookie (L34)", () => {
     it("development: the configured name without prefix; logout clears the same cookie", async () => {
         const {app, server} = await countedServer({session: {cookieName: "app.sid"}});
-        expect(server.dependencies.sessionService.cookieName).toBe("app.sid");
+        expect(server.services.sessionService.cookieName).toBe("app.sid");
         const {user} = await withLoggedInUser(app);
 
         const login = await postJson(agentFor(app), "/api/auth/login", {username: "user", password: "user-password-123"});
@@ -61,7 +61,7 @@ describe("session cookie (L34)", () => {
     it("production: __Host- prefixed, Secure; logout clears the same cookie", async () => {
         vi.stubEnv("NODE_ENV", "production");
         const {app, server} = await countedServer({...productionConfig, http: {trustProxy: 1}});
-        const {sessionService, userService} = server.dependencies;
+        const {sessionService, userService} = server.services;
         expect(sessionService.cookieName).toBe("__Host-connect.sid");
         expect(sessionService.cookieOptions).toEqual({httpOnly: true, sameSite: "lax", secure: true, path: "/"});
         await userService.createUser("prod", "prod-password-123");
@@ -100,7 +100,7 @@ describe("untrusted TLS proxy (F6)", () => {
         const warn = vi.spyOn(Logger.prototype, "warn");
         try {
             const {app, server} = await countedServer(productionConfig);
-            await server.dependencies.userService.createUser("prod", "prod-password-123");
+            await server.services.userService.createUser("prod", "prod-password-123");
 
             const anon = await request(app).get("/api/auth/csrf").set("X-Forwarded-Proto", "https");
             const nonce = setCookies(anon).map(cookie => cookie.split(";")[0]).join("; ");

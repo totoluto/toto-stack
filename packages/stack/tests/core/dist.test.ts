@@ -54,7 +54,7 @@ describe("built package", () => {
         expect(lifecycle.stdout).toContain("done");
     });
 
-    it("exposes a type contract consumers can extend (CustomServices, Request.user)", () => {
+    it("exposes a type contract consumers can extend (app services, Request.user)", () => {
         const parsed = ts.getParsedCommandLineOfConfigFile(fixtureConfig, undefined, {
             ...ts.sys,
             onUnRecoverableConfigFileDiagnostic: diagnostic => {

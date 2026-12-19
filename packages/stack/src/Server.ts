@@ -5,16 +5,16 @@ import {createServer as createHttpServer, Server as HttpServer} from "node:http"
 import type {AddressInfo} from "node:net";
 import express, {Express} from "express";
 import helmet from "helmet";
-import {installConsoleLogger, Logger} from "@server/libs/Logger";
+import {configureLogger, installConsoleLogger, Logger} from "@server/libs/Logger";
 import {registerApiRoutes, registerFrontendRoutes, registerSessionlessApiRoutes} from "@server/routes";
-import {Dependencies} from "@server/libs/Dependencies";
+import {createStackServices, type StackServices} from "@server/libs/StackServices";
 import {BackgroundServiceManager} from "@server/libs/background/BackgroundServiceManager";
 import {CronService} from "@server/libs/background/CronService";
 import {SessionCleanup} from "@server/libs/background/jobs";
 import {createErrorHandler, notFoundHandler} from "@server/libs/ErrorHandler";
 import {RateLimiter} from "@server/libs/security/RateLimiter";
 import {requestContextMiddleware} from "@server/libs/RequestContext";
-import {CspDirectives, ResolvedStackConfig, resolveConfig, StackConfig, StackHooks} from "@server/libs/config/StackConfig";
+import {AppServices, CspDirectives, NoAppServices, ResolvedStackConfig, resolveConfig, StackConfig, StackHooks} from "@server/libs/config/StackConfig";
 
 const DEFAULT_CSP_DIRECTIVES: CspDirectives = {
     defaultSrc: ["'self'"],
@@ -41,12 +41,12 @@ const SIGNAL_EXIT_GRACE_MS = 5_000;
  * created server) and the console patch (installed by the first server
  * started with `logger.patchConsole`, undone when that server stops).
  */
-export class Server {
-    /** The service container passed to routes, hooks and background services. */
-    public readonly dependencies: Dependencies;
+export class Server<TApp extends object = NoAppServices> {
+    /** The stack's and the app's services, as passed to the app's factories and hooks. */
+    public readonly services: AppServices<TApp>;
 
-    private readonly options: StackConfig;
-    private readonly hooks: StackHooks;
+    private readonly options: StackConfig<TApp>;
+    private readonly hooks: StackHooks<TApp>;
     private readonly backgroundServices: BackgroundServiceManager;
     private readonly rateLimiter = new RateLimiter(60 * 1000, 1000);
     private readonly logger = new Logger("Server");
@@ -61,31 +61,33 @@ export class Server {
     private readonly onSignal = (signal: NodeJS.Signals) => this.handleSignal(signal);
 
     /** Prefer createServer(). Throws a ConfigError when the configuration is invalid. */
-    constructor(options: StackConfig) {
+    constructor(options: StackConfig<TApp>) {
         const {config, warnings} = resolveConfig(options);
         this.options = options;
         this.hooks = options.hooks ?? {};
-        this.dependencies = new Dependencies(options.prisma, config);
+        // Loggers are process-wide: the most recently created server sets level and format.
+        configureLogger({level: config.logger.level, format: config.logger.format});
 
         for (const warning of warnings) {
             this.logger.warn(warning);
         }
 
-        this.attachCustomServices();
-        this.registerNotificationHandlers();
+        const stack = createStackServices(options.prisma, config);
+        this.services = {...stack, ...this.createAppServices(stack)};
+        this.registerNotificationHandlers(stack);
 
         this.backgroundServices = new BackgroundServiceManager([
             new CronService([
-                new SessionCleanup(this.dependencies.prisma),
-                ...(options.cronJobs?.(this.dependencies) ?? []),
+                new SessionCleanup(stack.prisma),
+                ...(options.cronJobs?.(this.services) ?? []),
             ], {stopTimeoutMs: config.shutdown.timeoutMs}),
-            ...(options.backgroundServices?.(this.dependencies) ?? []),
+            ...(options.backgroundServices?.(this.services) ?? []),
         ]);
     }
 
     /** The resolved configuration. */
     public get config(): ResolvedStackConfig {
-        return this.dependencies.config;
+        return this.services.config;
     }
 
     /** The Node HTTP server while the server is started (undefined otherwise). */
@@ -150,7 +152,7 @@ export class Server {
     }
 
     private async doStart(): Promise<void> {
-        const {config} = this.dependencies;
+        const {config} = this.services;
 
         try {
             if (config.logger.patchConsole) {
@@ -159,18 +161,18 @@ export class Server {
 
             const app = await this.createApp();
             this.server = createHttpServer(app);
-            await this.hooks.onHttpServerCreated?.(this.server, this.dependencies);
+            await this.hooks.onHttpServerCreated?.(this.server, this.services);
             await this.listen(this.server);
 
             this.rateLimiter.startCleanup();
-            this.dependencies.authRateLimiter.start();
+            this.services.authRateLimiter.start();
             await this.backgroundServices.startAll();
 
             if (config.shutdown.handleSignals) {
                 for (const signal of SHUTDOWN_SIGNALS) process.on(signal, this.onSignal);
             }
 
-            await this.hooks.onReady?.(this.dependencies);
+            await this.hooks.onReady?.(this.services);
             this.ready = true;
         } catch (err) {
             await this.shutdown().catch(cleanupError => {
@@ -197,20 +199,20 @@ export class Server {
         this.ready = false;
 
         if (wasReady) {
-            await attempt(() => this.hooks.beforeShutdown?.(this.dependencies));
+            await attempt(() => this.hooks.beforeShutdown?.(this.services));
         }
 
         await attempt(() => this.closeHttpServer());
         await attempt(() => this.backgroundServices.stopAll());
         this.rateLimiter.stopCleanup();
-        await attempt(() => this.dependencies.authRateLimiter.stop());
-        await attempt(() => this.dependencies.emailService.close());
+        await attempt(() => this.services.authRateLimiter.stop());
+        await attempt(() => this.services.emailService.close());
 
         this.restoreConsole?.();
         this.restoreConsole = undefined;
 
         if (wasReady) {
-            await attempt(() => this.hooks.onShutdown?.(this.dependencies));
+            await attempt(() => this.hooks.onShutdown?.(this.services));
         }
 
         if (errors.length === 1) {
@@ -239,7 +241,7 @@ export class Server {
         this.signalShutdown = true;
         this.logger.info(`Received ${signal}, shutting down gracefully (send it again to exit immediately).`);
 
-        const deadlineMs = this.dependencies.config.shutdown.timeoutMs + SIGNAL_EXIT_GRACE_MS;
+        const deadlineMs = this.services.config.shutdown.timeoutMs + SIGNAL_EXIT_GRACE_MS;
         const fallback = setTimeout(() => {
             this.logger.error(`Process still running ${deadlineMs} ms after ${signal}: a shutdown step hangs or something keeps the event loop alive (e.g. an open database connection). Forcing exit.`);
             process.exit(process.exitCode ?? 1);
@@ -262,7 +264,7 @@ export class Server {
     }
 
     private async buildApp(): Promise<Express> {
-        const {config, requestSecurity, sessionService} = this.dependencies;
+        const {config, requestSecurity, sessionService} = this.services;
         await this.initializeData();
 
         const app = express();
@@ -284,10 +286,10 @@ export class Server {
         app.use(this.rateLimiter.middleware());
 
         // App middleware that must run before body parsing, session and CSRF (e.g. raw-body webhooks).
-        await this.hooks.configureApp?.(app, this.dependencies);
+        await this.hooks.configureApp?.(app, this.services);
 
         // Health checks and the SPA need no session: mounted before it, they cost no session lookup.
-        app.use("/api", registerSessionlessApiRoutes(this.dependencies));
+        app.use("/api", registerSessionlessApiRoutes(this.services));
         if (config.frontend) {
             this.checkFrontendDir(config.frontend.dir);
             app.use(registerFrontendRoutes(config.frontend));
@@ -298,7 +300,7 @@ export class Server {
         // Sessions only exist for the API (the only place that reads them).
         app.use("/api", sessionService.middleware());
         app.use("/api", requestSecurity.csrfMiddleware.bind(requestSecurity));
-        app.use("/api", registerApiRoutes(this.dependencies, this.options.routes ?? []));
+        app.use("/api", registerApiRoutes(this.services, this.options.routes?.(this.services)));
 
         app.use(notFoundHandler);
         app.use(createErrorHandler({isDev: config.isDev}));
@@ -307,13 +309,13 @@ export class Server {
     }
 
     private async initializeData(): Promise<void> {
-        await this.dependencies.setupService.initialize();
+        await this.services.setupService.initialize();
         await this.syncRoles();
     }
 
     /** Creates configured roles that are missing. Never deletes roles. */
     private async syncRoles(): Promise<void> {
-        const {prisma, config} = this.dependencies;
+        const {prisma, config} = this.services;
         const existing = new Set((await prisma.role.findMany({select: {name: true}})).map(role => role.name));
 
         const missing = config.roles.filter(role => !existing.has(role));
@@ -332,25 +334,24 @@ export class Server {
         }
     }
 
-    private attachCustomServices(): void {
-        const custom = this.options.services?.(this.dependencies);
-        if (!custom) return;
+    private createAppServices(stack: StackServices): TApp {
+        const app = this.options.services?.(stack) ?? ({} as TApp);
 
-        for (const key of Object.keys(custom)) {
-            if (key in this.dependencies) {
-                throw new Error(`services: "${key}" conflicts with a built-in dependency; choose another name.`);
+        for (const key of Object.keys(app)) {
+            if (key in stack) {
+                throw new Error(`services: "${key}" conflicts with a built-in service; choose another name.`);
             }
         }
 
-        Object.assign(this.dependencies, custom);
+        return app;
     }
 
-    private registerNotificationHandlers(): void {
+    private registerNotificationHandlers(stack: StackServices): void {
         const configured = this.options.notifications?.handlers;
-        const handlers = typeof configured === "function" ? configured(this.dependencies) : configured ?? {};
+        const handlers = typeof configured === "function" ? configured(stack) : configured ?? {};
 
         for (const [id, handler] of Object.entries(handlers)) {
-            this.dependencies.notificationService.registerHandler(id, handler);
+            stack.notificationService.registerHandler(id, handler);
         }
     }
 
@@ -358,7 +359,7 @@ export class Server {
         if (fs.existsSync(path.join(dir, "index.html"))) return;
 
         const message = `frontend.dir has no index.html (${dir}); build the client first. Non-API routes will return 404.`;
-        if (this.dependencies.config.isDev) {
+        if (this.services.config.isDev) {
             this.logger.debug(message);
         } else {
             this.logger.warn(message);
@@ -366,7 +367,7 @@ export class Server {
     }
 
     private listen(server: HttpServer): Promise<void> {
-        const {port, host} = this.dependencies.config.http;
+        const {port, host} = this.services.config.http;
 
         return new Promise((resolve, reject) => {
             const onError = (err: Error) => {
@@ -387,7 +388,7 @@ export class Server {
     }
 
     private logListening(server: HttpServer): void {
-        const {config} = this.dependencies;
+        const {config} = this.services;
         const address = server.address() as AddressInfo | null;
         const host = config.http.host;
         const displayHost = !host || host === "0.0.0.0" || host === "::" ? "localhost" : host.includes(":") ? `[${host}]` : host;
@@ -404,7 +405,7 @@ export class Server {
             return;
         }
 
-        const {timeoutMs} = this.dependencies.config.shutdown;
+        const {timeoutMs} = this.services.config.shutdown;
         await new Promise<void>((resolve, reject) => {
             // Keep-alive connections become idle when their in-flight response ends; close
             // them as they do, otherwise they hold server.close() open until the timeout.
@@ -438,6 +439,6 @@ function describe(err: unknown): string {
  * The configuration is resolved and validated immediately (throws a
  * ConfigError listing every problem). Nothing is started until start().
  */
-export function createServer(config: StackConfig): Server {
+export function createServer<TApp extends object = NoAppServices>(config: StackConfig<TApp>): Server<TApp> {
     return new Server(config);
 }

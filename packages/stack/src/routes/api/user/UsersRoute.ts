@@ -1,11 +1,13 @@
+import type {Request, Response} from "express";
 import {BaseRoute} from "@server/routes/BaseRoute";
 import {canGrantRole, Role} from "@shared/roles";
 import {createUserSchema, deleteUserSchema} from "@server/libs/security/validation";
 import {ErrorCode} from "@shared/errorCodes";
 import {respond} from "@server/libs/utils/helpers";
 import {sendError} from "@server/libs/ErrorHandler";
-import type {Dependencies} from "@server/libs/Dependencies";
-import {checkRateLimit} from "@server/libs/security/routeGuards";
+import type {UserService} from "@server/libs/services/UserService";
+import type {AuthRateLimiter} from "@server/libs/security/AuthRateLimiter";
+import {checkRateLimit, requirePasswordConfirmed} from "@server/libs/security/routeGuards";
 import {rateLimitClientKey} from "@server/libs/security/clientIp";
 
 /**
@@ -24,12 +26,19 @@ import {rateLimitClientKey} from "@server/libs/security/clientIp";
  *   concurrently) into a 409 USERNAME_TAKEN.
  */
 export class UsersRoute extends BaseRoute {
-    constructor(dependencies: Dependencies) {
-        super("/users", dependencies, {roles: [Role.ADMIN]});
+    /** @param roles - every configured role name (built-in and app-defined) */
+    constructor(
+        private readonly userService: UserService,
+        private readonly authRateLimiter: AuthRateLimiter,
+        private readonly roles: readonly string[],
+    ) {
+        super("/users", {roles: [Role.ADMIN]});
     }
 
     protected registerRoutes(): void {
-        const {userService} = this.dependencies;
+        const {userService, authRateLimiter} = this;
+        const confirmPassword = (req: Request, res: Response, password: string) =>
+            requirePasswordConfirmed(req, res, password, {userService, authRateLimiter});
 
         this.get("/", async (_req, res) => {
             const users = await userService.listUsers();
@@ -46,16 +55,16 @@ export class UsersRoute extends BaseRoute {
         });
 
         // The stack's password policy and the configured role names.
-        this.post("/", createUserSchema(this.dependencies.config.roles), async (req, res, {username, password, currentPassword, roles}) => {
+        this.post("/", createUserSchema(this.roles), async (req, res, {username, password, currentPassword, roles}) => {
             const actor = this.currentUser(req);
             const forbidden = roles.filter(role => !canGrantRole(actor.roles, role));
             if (forbidden.length > 0) {
                 return sendError(res, 403, `You may not grant the role(s): ${forbidden.join(", ")}.`, {code: ErrorCode.ROLE_NOT_GRANTABLE});
             }
 
-            const limit = await this.dependencies.authRateLimiter.consumeUserCreation(rateLimitClientKey(req), actor.id);
+            const limit = await authRateLimiter.consumeUserCreation(rateLimitClientKey(req), actor.id);
             if (!checkRateLimit(res, limit, "user creation attempts")) return;
-            if (!(await this.requirePasswordConfirmed(req, res, currentPassword))) return;
+            if (!(await confirmPassword(req, res, currentPassword))) return;
 
             const user = await userService.createUser(username, password, roles);
 
@@ -96,7 +105,7 @@ export class UsersRoute extends BaseRoute {
                 return sendError(res, 403, "Only an owner can delete this user.", {code: ErrorCode.USER_PROTECTED});
             }
 
-            if (!(await this.requirePasswordConfirmed(req, res, currentPassword))) return;
+            if (!(await confirmPassword(req, res, currentPassword))) return;
 
             // False when the user was deleted concurrently.
             if (!(await userService.deleteUser(userId))) {

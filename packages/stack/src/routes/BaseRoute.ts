@@ -1,13 +1,9 @@
 import {NextFunction, Request, RequestHandler, Response, Router} from "express";
 import type {z} from "zod";
 import {hasAnyRole, Role} from "@shared/roles";
-import {PrismaUserType, SessionUserType} from "@shared/types/user";
-import {Dependencies} from "@server/libs/Dependencies";
-import {AuthService} from "@server/libs/security/AuthService";
+import type {SessionUserType} from "@shared/types/user";
 import {AppError, sendError} from "@server/libs/ErrorHandler";
 import {ErrorCode} from "@shared/errorCodes";
-import {rateLimitClientKey} from "@server/libs/security/clientIp";
-import {checkRateLimit} from "@server/libs/security/routeGuards";
 
 export type RouteOptions = {
     /** Require an authenticated user (session or Bearer API key). Default: true. */
@@ -37,13 +33,14 @@ export abstract class BaseRoute {
     private registered = false;
 
     /**
+     * Services reach a route through its own constructor, e.g.
+     * `constructor(private readonly users: UserService) { super("/users"); }`.
+     *
      * @param path - Mount path below /api, e.g. "/auth/login"
-     * @param dependencies - The server's dependencies (passed to the route constructor)
      * @param options - Default auth/role requirements for every endpoint of this route
      */
     protected constructor(
         public readonly path: string,
-        protected readonly dependencies: Dependencies,
         private readonly options: RouteOptions = {},
     ) {}
 
@@ -59,10 +56,6 @@ export abstract class BaseRoute {
         return this.router;
     }
 
-    protected get authService(): AuthService {
-        return this.dependencies.authService;
-    }
-
     /** The authenticated user of a request on an authenticated endpoint (401 otherwise). */
     protected currentUser(req: Request): SessionUserType {
         if (!req.user) {
@@ -70,21 +63,6 @@ export abstract class BaseRoute {
         }
 
         return req.user;
-    }
-
-    /** Confirms the actor's current password; account and admin operations share the same rate-limit budget. */
-    protected async requirePasswordConfirmed(req: Request, res: Response, password: string): Promise<PrismaUserType | null> {
-        const {id} = this.currentUser(req);
-        const limit = await this.dependencies.authRateLimiter.consumeReauth(rateLimitClientKey(req), id);
-        if (!checkRateLimit(res, limit, "password confirmations")) return null;
-
-        const user = await this.dependencies.userService.getById(id);
-        if (!user || !(await this.dependencies.userService.verifyPassword(user, password))) {
-            sendError(res, 403, "Password confirmation failed.", {code: ErrorCode.PASSWORD_CONFIRMATION_FAILED});
-            return null;
-        }
-
-        return user;
     }
 
     protected get(path: string, handler: RouteHandler, options?: RouteOptions): void {
@@ -123,22 +101,20 @@ export abstract class BaseRoute {
         }
 
         const roles = endpointOptions?.roles ?? this.options.roles ?? [];
-        const authenticate = async (req: Request, res: Response, next: NextFunction) => {
-            const user = await this.authService.authenticate(req);
-            if (!user) {
+        // req.user is set by the stack's authentication middleware in front of every API route.
+        const authorize = (req: Request, res: Response, next: NextFunction) => {
+            if (!req.user) {
                 return sendError(res, 401, "Unauthorized access.", {code: ErrorCode.UNAUTHORIZED});
             }
 
-            req.user = user;
-
-            if (!hasAnyRole(user.roles, roles)) {
+            if (!hasAnyRole(req.user.roles, roles)) {
                 return sendError(res, 403, "Missing permissions", {code: ErrorCode.FORBIDDEN});
             }
 
             next();
         };
 
-        return [authenticate];
+        return [authorize];
     }
 }
 

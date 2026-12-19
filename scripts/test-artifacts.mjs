@@ -293,7 +293,7 @@ assert.equal(typeof app.listen, "function");
 assert.equal(snapshot(), before, "createApp() changed process.report settings");
 
 // Security primitives from the installed dependencies (native @node-rs/argon2 prebuild, otplib, qrcode)
-const {userService, mfaService} = stack.dependencies;
+const {userService, mfaService} = stack.services;
 const hash = await userService.hashPassword("artifact-password-1");
 assert.match(hash, /^\\$argon2id\\$v=19\\$m=19456,t=2,p=1\\$/, "Argon2id hash");
 assert.equal(await userService.verifyPassword({id: 1, password: hash}, "artifact-password-1"), true);
@@ -337,7 +337,7 @@ console.log(\`smoke-cjs ok: toto-stack@\${pkg.version} on \${process.version}\`)
 const CONSUMER_TS = `// Compiled by the artifact tests against the installed tarball.
 import type {SessionData} from "express-session";
 import {BaseRoute, createServer, Role} from "toto-stack";
-import type {Dependencies, Request, Response, StackConfig} from "toto-stack";
+import type {Request, Response, StackConfig, StackServices} from "toto-stack";
 import {apiFetch, NavLinkRole, UserProvider, type UserContextType} from "toto-stack/client";
 import {hasAnyRole, Role as SharedRole, type SessionUserType} from "toto-stack/shared";
 
@@ -347,15 +347,9 @@ class Greeter {
     }
 }
 
-declare module "toto-stack" {
-    interface CustomServices {
-        greeter: Greeter;
-    }
-}
-
 export class HelloRoute extends BaseRoute {
-    constructor(dependencies: Dependencies) {
-        super("/hello", dependencies, {roles: [Role.ADMIN, "editor"]});
+    constructor(private readonly greeter: Greeter) {
+        super("/hello", {roles: [Role.ADMIN, "editor"]});
     }
 
     protected registerRoutes(): void {
@@ -366,18 +360,18 @@ export class HelloRoute extends BaseRoute {
             const unchecked: number = req.user.id;
             // @ts-expect-error unknown properties are errors
             void req.user?.notAField;
-            res.json({message: this.dependencies.greeter.greet("x"), id, user, unchecked});
+            res.json({message: this.greeter.greet("x"), id, user, unchecked});
         });
     }
 }
 
-// @ts-expect-error unknown dependencies are still errors
-export const missing = (dependencies: Dependencies) => dependencies.notAService;
+// @ts-expect-error unknown services are still errors
+export const missing = (services: StackServices) => services.notAService;
 
 declare const prisma: StackConfig["prisma"];
-createServer({prisma, routes: [HelloRoute], services: () => ({greeter: new Greeter()})});
-// @ts-expect-error the services factory must return the augmented CustomServices
-createServer({prisma, services: () => ({})});
+createServer({prisma, services: () => ({greeter: new Greeter()}), routes: services => [new HelloRoute(services.greeter)]});
+// @ts-expect-error routes only see the services that exist
+createServer({prisma, routes: services => [new HelloRoute(services.greeter)]});
 
 export const token: SessionData["csrfToken"] = "token";
 export const sameRole: typeof Role = SharedRole;

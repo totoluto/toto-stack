@@ -46,7 +46,7 @@ describe("EmailService", () => {
 
     it("is closed by server.stop()", async () => {
         const server = makeServer({email: {smtp: {host: "smtp.example.com"}, from: "noreply@example.com"}});
-        await server.dependencies.emailService.send({to: "a@example.com", subject: "s", text: "t"});
+        await server.services.emailService.send({to: "a@example.com", subject: "s", text: "t"});
         expect(nodemailer.close).not.toHaveBeenCalled();
 
         await server.stop();

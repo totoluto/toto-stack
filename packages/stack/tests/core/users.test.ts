@@ -11,7 +11,7 @@ describe("built-in user API", () => {
         const prisma = createFakePrisma();
         const server = createServer({prisma, roles: ["editor"], logger: {patchConsole: false}});
         const app = await server.createApp();
-        const {userService} = server.dependencies;
+        const {userService} = server.services;
         const owner = await userService.createUser("owner", OWNER_PASSWORD, ["owner"]);
         const key = await userService.issueApiKey(owner.id);
         return {app, prisma, server, key, owner};
@@ -50,8 +50,8 @@ describe("built-in user API", () => {
 
     it("denies all user management endpoints to ordinary users", async () => {
         const {app, server} = ctx;
-        const member = await server.dependencies.userService.createUser("member", "member-password-123");
-        const key = await server.dependencies.userService.issueApiKey(member.id);
+        const member = await server.services.userService.createUser("member", "member-password-123");
+        const key = await server.services.userService.issueApiKey(member.id);
         for (const req of [request(app).get("/api/users"), request(app).post("/api/users").send({username: "other", password: "other-password-123", currentPassword: "member-password-123"}), request(app).delete("/api/users/1").send({currentPassword: "member-password-123"})]) {
             const res = await req.set("Authorization", `Bearer ${key}`);
             expect(res.status).toBe(403);
@@ -76,7 +76,7 @@ describe("built-in user API", () => {
 
     it("loads only identity and roles when checking a deletion target", async () => {
         const {app, prisma, key, server, owner} = ctx;
-        const member = await server.dependencies.userService.createUser("member", "member-password-123");
+        const member = await server.services.userService.createUser("member", "member-password-123");
         const start = prisma.$fake.calls.length;
         const res = await request(app).delete(`/api/users/${member.id}`).set("Authorization", `Bearer ${key}`).send({currentPassword: OWNER_PASSWORD});
         expect(res.status).toBe(200);

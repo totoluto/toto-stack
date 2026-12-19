@@ -72,7 +72,7 @@ describe("first-run setup (C3)", () => {
         expect(wrong.status).toBe(403);
 
         await completeSetup(agent, "owner", PASSWORD, token);
-        expect(server.dependencies.state.setupComplete).toBe(true);
+        expect(setupCached(server)).toBe(true);
 
         // A server booting with users generates no token
         const stderrAgain = vi.spyOn(process.stderr, "write").mockImplementation(() => true);
@@ -176,7 +176,7 @@ describe("first-run setup (C3)", () => {
 
         // Rolled back; setup is still possible
         expect(await fakePrisma.user.count()).toBe(0);
-        expect(server.dependencies.state.setupComplete).toBe(false);
+        expect(setupCached(server)).toBe(false);
     });
 
     it("re-checks the database: a setup completed elsewhere blocks this instance (M5)", async () => {
@@ -187,12 +187,12 @@ describe("first-run setup (C3)", () => {
 
         // Another instance completed setup meanwhile
         await fakePrisma.user.create({data: {username: "other-owner", password: "x"}});
-        expect(server.dependencies.state.setupComplete).toBe(false);
+        expect(setupCached(server)).toBe(false);
 
         const verify = await postJson(agent, "/api/auth/setup/verify", {token: totp(start.body.data.key)});
         expect(verify.status).toBe(403);
         expect(await fakePrisma.user.count()).toBe(1);
-        expect(server.dependencies.state.setupComplete).toBe(true);
+        expect(setupCached(server)).toBe(true);
     });
 
     it("stores the owner with MFA, an Argon2id hash and the used TOTP step", async () => {
@@ -219,3 +219,8 @@ describe("first-run setup (C3)", () => {
         expect((await agentFor(app).get("/api/auth/me")).body.data).toEqual({user: null, authState: "login"});
     });
 });
+
+/** SetupService's private cache (set at boot and once setup completes), read without re-checking the database. */
+function setupCached(server: {services: {setupService: object}}): boolean {
+    return (server.services.setupService as unknown as {setupComplete: boolean}).setupComplete;
+}

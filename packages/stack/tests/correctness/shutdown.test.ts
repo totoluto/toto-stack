@@ -1,7 +1,7 @@
 import {afterEach, describe, expect, it} from "vitest";
 import {spawn} from "node:child_process";
 import type {AddressInfo} from "node:net";
-import {BaseRoute, type Dependencies} from "toto-stack";
+import {BaseRoute} from "toto-stack";
 import {makeServer} from "../core/support";
 import {captureLogs, packageRoot, sleep} from "./support";
 
@@ -16,8 +16,8 @@ describe("stop() order", () => {
         let hits = 0;
 
         class SlowRoute extends BaseRoute {
-            constructor(dependencies: Dependencies) {
-                super("/slow", dependencies, {auth: false});
+            constructor() {
+                super("/slow", {auth: false});
             }
 
             protected registerRoutes(): void {
@@ -33,7 +33,7 @@ describe("stop() order", () => {
         const capture = captureLogs();
         const server = makeServer({
             http: {port: 0, host: "127.0.0.1"},
-            routes: [SlowRoute],
+            routes: () => [new SlowRoute()],
             // Far beyond any CI hiccup: hitting it would mean the drain waited for the timeout.
             shutdown: {timeoutMs: 20_000},
             backgroundServices: () => [{name: "worker", start: () => undefined, stop: () => void log.push("service:stop")}],
@@ -44,8 +44,8 @@ describe("stop() order", () => {
         });
         servers.push(server);
         await server.start();
-        const close = server.dependencies.emailService.close.bind(server.dependencies.emailService);
-        server.dependencies.emailService.close = async () => {
+        const close = server.services.emailService.close.bind(server.services.emailService);
+        server.services.emailService.close = async () => {
             log.push("email:close");
             await close();
         };
@@ -75,7 +75,7 @@ process.on("exit", code => process.stdout.write("EXITING " + code + "\\n"));
 
 const {createServer, BaseRoute} = await import("toto-stack");
 class Slow extends BaseRoute {
-    constructor(dependencies) { super("/slow", dependencies, {auth: false}); }
+    constructor() { super("/slow", {auth: false}); }
     registerRoutes() {
         this.get("/", async (_req, res) => {
             process.stdout.write("REQUEST_START\\n");
@@ -88,7 +88,7 @@ class Slow extends BaseRoute {
 const prisma = {user: {count: async () => 0}, role: {findMany: async () => [], upsert: async () => ({})}, session: {}, $queryRaw: async () => []};
 const server = createServer({
     prisma,
-    routes: [Slow],
+    routes: () => [new Slow()],
     http: {port: 0, host: "127.0.0.1"},
     logger: {patchConsole: false, level: "warn"},
     shutdown: {handleSignals: true, timeoutMs: ${options.timeoutMs ?? 15_000}},

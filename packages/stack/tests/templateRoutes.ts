@@ -3,10 +3,11 @@
 // template's server/index.ts does, so the suite covers the stack together
 // with the routes every new app starts with. Their "toto-stack" imports
 // resolve to src/ here (vitest.config.ts, tsconfig.json).
-import type {RouteClass} from "toto-stack";
-import {routes} from "../../create-toto-app/template/server/routes";
+import type {AppServices, BaseRoute} from "toto-stack";
+import {routes as templateRoutes} from "../../create-toto-app/template/server/routes";
 
-export const templateRoutes: readonly RouteClass[] = routes;
+type RouteFactory = (services: AppServices) => BaseRoute[];
 
 /** The template's routes followed by the given ones. */
-export const withTemplateRoutes = (routes: readonly RouteClass[] = []): RouteClass[] => [...templateRoutes, ...routes];
+export const withTemplateRoutes = (routes?: RouteFactory): RouteFactory =>
+    services => [...templateRoutes(services), ...(routes?.(services) ?? [])];

@@ -26,13 +26,13 @@ const server = await Promise.resolve().then(() => createServer({
         // The app owns the Prisma client: the stack never disconnects it.
         // onShutdown runs last, when nothing uses the database anymore.
         onShutdown: () => prisma.$disconnect(),
-        // onHttpServerCreated: (http, deps) => attachSocketIo(http, deps),
+        // onHttpServerCreated: (http, services) => attachSocketIo(http, services.sessionService),
     },
     // Extend here as the app grows:
     // roles: ["editor"],
-    // services: (deps) => ({socketService: new SocketService(deps)}),
-    // backgroundServices: (deps) => [new MyWorker(deps)],
-    // cronJobs: (deps) => [new MyNightlyJob(deps)],
+    // services: (stack) => ({invoices: new InvoiceService(stack.prisma)}),
+    // backgroundServices: (services) => [new MyWorker(services.invoices)],
+    // cronJobs: (services) => [new MyNightlyJob(services.prisma)],
     // session: {absoluteTimeout: 7 * 24 * 60 * 60 * 1000, idleTimeout: 24 * 60 * 60 * 1000},
 })).catch((err) => fail("Invalid configuration:", err));
 

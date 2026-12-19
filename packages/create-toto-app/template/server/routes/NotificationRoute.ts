@@ -1,4 +1,4 @@
-import {BaseRoute, ErrorCode, respond, Role, sendError, sendNotificationSchema, type Dependencies} from "toto-stack";
+import {BaseRoute, ErrorCode, respond, Role, sendError, sendNotificationSchema, type NotificationService} from "toto-stack";
 
 /**
  * /api/notifications: lets admins and owners send a notification through the
@@ -10,12 +10,12 @@ import {BaseRoute, ErrorCode, respond, Role, sendError, sendNotificationSchema, 
  * notification service and never returned to the client.
  */
 export class NotificationRoute extends BaseRoute {
-    constructor(dependencies: Dependencies) {
-        super("/notifications", dependencies, {roles: [Role.ADMIN]});
+    constructor(private readonly notificationService: NotificationService) {
+        super("/notifications", {roles: [Role.ADMIN]});
     }
 
     protected registerRoutes(): void {
-        const {notificationService} = this.dependencies;
+        const {notificationService} = this;
 
         this.post("/send", sendNotificationSchema, async (_req, res, {title, message, handlers, metadata}) => {
             if (handlers && handlers.length > 0) {

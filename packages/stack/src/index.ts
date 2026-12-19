@@ -13,6 +13,8 @@ export {ConfigError} from "@server/libs/config/StackConfig";
 export type {
     StackConfig,
     StackHooks,
+    AppServices,
+    NoAppServices,
     ResolvedStackConfig,
     HttpConfig,
     SecurityConfig,
@@ -28,8 +30,8 @@ export type {
     CspDirectives,
 } from "@server/libs/config/StackConfig";
 
-// Dependencies (typed with the app's CustomServices augmentation)
-export type {Dependencies, CustomServices, StackState} from "@server/libs/Dependencies";
+// Services built by the stack (handed to the app's factories)
+export type {StackServices} from "@server/libs/StackServices";
 export type {
     StackPrismaClient,
     StackRoleRow,
@@ -47,7 +49,6 @@ export type {
 // Routes
 export {BaseRoute} from "@server/routes/BaseRoute";
 export type {RouteOptions, RouteHandler, BodyRouteHandler} from "@server/routes/BaseRoute";
-export type {RouteClass} from "@server/routes";
 export {AppError, sendError} from "@server/libs/ErrorHandler";
 export type {AppErrorOptions} from "@server/libs/ErrorHandler";
 export {noPayloadSchema, createUserSchema, sendNotificationSchema} from "@server/libs/security/validation";
@@ -75,7 +76,7 @@ export {
     EmailHandler,
 } from "@server/libs/notifications";
 
-// Built-in services (reachable via dependencies; exported as types only)
+// Built-in services (reachable via StackServices; exported as types only)
 export type {AuthService} from "@server/libs/security/AuthService";
 export type {UserService} from "@server/libs/services/UserService";
 export type {default as MfaService} from "@server/libs/security/MfaService";

@@ -7,25 +7,26 @@ import {spawnSync} from 'node:child_process';
 import {extractEndpoints, collectEndpoints, documentedEndpoints, compareEndpoints} from './check-http.mjs';
 
 const fixture = {
-  server: `app.use('/api', registerSessionlessApiRoutes(deps)); app.use('/api', registerApiRoutes(deps, routes));`,
-  framework: `const SESSIONLESS_ROUTES: RouteClass[] = [HealthRoute]; const BUILTIN_ROUTES: RouteClass[] = [AuthRoute];`,
-  template: `export const routes: RouteClass[] = [StatusRoute];`,
+  server: `app.use('/api', registerSessionlessApiRoutes(s)); app.use('/api', registerApiRoutes(s, routes(s)));`,
+  framework: `function builtinRoutes(s) { const devices = new LoginDeviceTrust(s.config); return [new AuthRoute(s.authService, devices)]; }
+export function registerSessionlessApiRoutes(s) { mount(router, [new HealthRoute(s.prisma)]); }`,
+  template: `export const routes = (services) => [new StatusRoute()];`,
   sources: {
-    HealthRoute: `super('/health', deps); this.get('/', handler);`,
-    AuthRoute: `super('/auth', deps); this.post('/login', schema, handler);`,
-    StatusRoute: `super('/status', deps); this.get('/', handler);`,
-    UnmountedRoute: `super('/unused', deps); this.get('/', handler);`,
+    HealthRoute: `super('/health', {auth: false}); this.get('/', handler);`,
+    AuthRoute: `super('/auth', {auth: false}); this.post('/login', schema, handler);`,
+    StatusRoute: `super('/status'); this.get('/', handler);`,
+    UnmountedRoute: `super('/unused'); this.get('/', handler);`,
   },
 };
 
-test('reads registered arrays and server prefixes, excluding unmounted classes', () => {
+test('reads instantiated routes and server prefixes, excluding unmounted classes', () => {
   assert.deepEqual(collectEndpoints(fixture), ['GET /api/health', 'POST /api/auth/login', 'GET /api/status']);
   assert.deepEqual(collectEndpoints({...fixture, server: fixture.server.replaceAll('/api', '/api/v2')}),
     ['GET /api/v2/health', 'POST /api/v2/auth/login', 'GET /api/v2/status']);
 });
 
 test('rejects missing registration arrays, dynamic lists, absent classes, and missing server mounts', () => {
-  assert.throws(() => collectEndpoints({...fixture, framework: ''}), /SESSIONLESS_ROUTES/);
+  assert.throws(() => collectEndpoints({...fixture, framework: ''}), /registerSessionlessApiRoutes/);
   assert.throws(() => collectEndpoints({...fixture, template: 'const routes = [...customRoutes];'}), /routes/);
   assert.throws(() => collectEndpoints({...fixture, sources: {}}), /HealthRoute/);
   assert.throws(() => collectEndpoints({...fixture, server: ''}), /registerSessionlessApiRoutes/);

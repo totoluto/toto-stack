@@ -1,12 +1,12 @@
 import {beforeEach, describe, expect, it} from "vitest";
 import request from "supertest";
-import {BaseRoute, canGrantRole, Dependencies, hasAnyRole, Role} from "toto-stack";
+import {BaseRoute, canGrantRole, hasAnyRole, Role} from "toto-stack";
 import fakePrisma, {resetFakeDb} from "../fakePrisma";
 import {makeServer} from "./support";
 
 class EditorRoute extends BaseRoute {
-    constructor(dependencies: Dependencies) {
-        super("/editor", dependencies, {roles: ["editor"]});
+    constructor() {
+        super("/editor", {roles: ["editor"]});
     }
 
     protected registerRoutes(): void {
@@ -73,9 +73,9 @@ describe("role checks on routes", () => {
 
     beforeEach(async () => {
         resetFakeDb();
-        const server = makeServer({roles: ["editor"], routes: [EditorRoute]});
+        const server = makeServer({roles: ["editor"], routes: () => [new EditorRoute()]});
         app = await server.createApp();
-        const {userService} = server.dependencies;
+        const {userService} = server.services;
         keys = {};
         for (const [name, roles] of [["owner", [Role.OWNER]], ["admin", [Role.ADMIN]], ["editor", ["editor"]], ["member", []]] as const) {
             const user = await userService.createUser(name, "a-long-password", [...roles]);

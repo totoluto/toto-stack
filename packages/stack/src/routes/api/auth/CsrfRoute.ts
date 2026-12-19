@@ -1,6 +1,7 @@
 import {BaseRoute} from "@server/routes/BaseRoute";
 import {respond} from "@server/libs/utils/helpers";
-import {Dependencies} from "@server/libs/Dependencies";
+import type {AuthRateLimiter} from "@server/libs/security/AuthRateLimiter";
+import type {RequestSecurity} from "@server/libs/security/RequestSecurity";
 import {rateLimitClientKey} from "@server/libs/security/clientIp";
 import {checkRateLimit} from "@server/libs/security/routeGuards";
 
@@ -10,18 +11,21 @@ import {checkRateLimit} from "@server/libs/security/routeGuards";
  * sessions get their session-bound token. See RequestSecurity.
  */
 export class CsrfRoute extends BaseRoute {
-    constructor(dependencies: Dependencies) {
-        super("/auth/csrf", dependencies, {auth: false});
+    constructor(
+        private readonly authRateLimiter: AuthRateLimiter,
+        private readonly requestSecurity: RequestSecurity,
+    ) {
+        super("/auth/csrf", {auth: false});
     }
 
     protected registerRoutes(): void {
         this.get("/", async (req, res) => {
-            if (!checkRateLimit(res, await this.dependencies.authRateLimiter.consumeCsrf(rateLimitClientKey(req)), "CSRF token requests")) {
+            if (!checkRateLimit(res, await this.authRateLimiter.consumeCsrf(rateLimitClientKey(req)), "CSRF token requests")) {
                 return;
             }
 
             return respond(res, 200, "success", "CSRF token created", {
-                token: this.dependencies.requestSecurity.getCsrfToken(req, res),
+                token: this.requestSecurity.getCsrfToken(req, res),
             });
         });
     }

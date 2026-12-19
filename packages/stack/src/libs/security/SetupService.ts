@@ -1,7 +1,6 @@
 import crypto from "node:crypto";
 import {PrismaUserType} from "@shared/types/user";
 import {Logger} from "@server/libs/Logger";
-import type {StackState} from "@server/libs/Dependencies";
 import type {FirstOwnerInput, UserService} from "@server/libs/services/UserService";
 
 /**
@@ -13,7 +12,7 @@ import type {FirstOwnerInput, UserService} from "@server/libs/services/UserServi
  * whatever the log level or log transport; the logger only gets a notice
  * without the token, so it doesn't end up in log pipelines. Tokens are compared in constant time. The owner is
  * created atomically (UserService.createFirstOwner), so concurrent setups
- * yield exactly one owner even across instances. `state.setupComplete` is
+ * yield exactly one owner even across instances. `setupComplete` is
  * only a cache: until it is true, every check asks the database.
  *
  * Several instances without SETUP_TOKEN each generate their own token, so
@@ -22,18 +21,19 @@ import type {FirstOwnerInput, UserService} from "@server/libs/services/UserServi
 export class SetupService {
     private readonly logger = new Logger("Setup");
     private generatedToken: string | undefined;
+    /** A cache: initialised at boot, re-checked in the database while false. */
+    private setupComplete = false;
 
     constructor(
         private readonly userService: UserService,
-        private readonly state: StackState,
         private readonly configuredToken: string | undefined,
     ) {}
 
     /** Reads the setup state from the database; generates and logs a one-time token if needed. Called while the app is built. */
     public async initialize(): Promise<void> {
-        this.state.setupComplete = await this.userService.hasAnyUsers();
+        this.setupComplete = await this.userService.hasAnyUsers();
 
-        if (this.state.setupComplete || this.configuredToken !== undefined || this.generatedToken !== undefined) {
+        if (this.setupComplete || this.configuredToken !== undefined || this.generatedToken !== undefined) {
             return;
         }
 
@@ -53,11 +53,11 @@ export class SetupService {
 
     /** True once a user exists. Cached once true; re-checked in the database until then. */
     public async isComplete(): Promise<boolean> {
-        if (!this.state.setupComplete && await this.userService.hasAnyUsers()) {
+        if (!this.setupComplete && await this.userService.hasAnyUsers()) {
             this.markComplete();
         }
 
-        return this.state.setupComplete;
+        return this.setupComplete;
     }
 
     /** Constant-time check of a submitted setup token. */
@@ -95,12 +95,12 @@ export class SetupService {
     }
 
     private markComplete(): void {
-        this.state.setupComplete = true;
+        this.setupComplete = true;
         this.generatedToken = undefined;
     }
 
     private activeToken(): string | undefined {
-        if (this.state.setupComplete) return undefined;
+        if (this.setupComplete) return undefined;
         return this.configuredToken ?? this.generatedToken;
     }
 }

@@ -2,9 +2,9 @@ import crypto from "node:crypto";
 import path from "node:path";
 import type {Express} from "express";
 import type {Server as HttpServer} from "node:http";
-import type {Dependencies, CustomServices} from "@server/libs/Dependencies";
+import type {StackServices} from "@server/libs/StackServices";
 import type {StackPrismaClient} from "@server/libs/prisma/StackPrismaClient";
-import type {RouteClass} from "@server/routes";
+import type {BaseRoute} from "@server/routes/BaseRoute";
 import type {BackgroundService} from "@server/libs/background/BackgroundService";
 import type {CronJob} from "@server/libs/background/CronService";
 import type {NotificationHandler} from "@server/libs/notifications/types";
@@ -21,7 +21,13 @@ export type TrustProxy = boolean | number | string | readonly string[];
 /** Content-Security-Policy directives (helmet format). `null` removes a default directive. */
 export type CspDirectives = Record<string, readonly string[] | null>;
 
-export type StackHooks = {
+/** No app services: the default of createServer()'s `TApp`. */
+export type NoAppServices = Record<never, never>;
+
+/** What the app's factories and hooks receive: the stack's services plus the app's own (`services`). */
+export type AppServices<TApp extends object = NoAppServices> = StackServices & TApp;
+
+export type StackHooks<TApp extends object = NoAppServices> = {
     /**
      * Called while the Express app is built: AFTER request ids, helmet, the
      * Origin check and the global rate limiter (so routes mounted here are
@@ -30,27 +36,27 @@ export type StackHooks = {
      * middleware here. Routes mounted here have no session and no CSRF
      * protection.
      */
-    configureApp?: (app: Express, dependencies: Dependencies) => void | Promise<void>;
+    configureApp?: (app: Express, services: AppServices<TApp>) => void | Promise<void>;
     /**
      * Called right after the HTTP server is created, before listening.
      * Attach websocket servers (socket.io, ws) here.
      */
-    onHttpServerCreated?: (httpServer: HttpServer, dependencies: Dependencies) => void | Promise<void>;
+    onHttpServerCreated?: (httpServer: HttpServer, services: AppServices<TApp>) => void | Promise<void>;
     /** Called once the server is listening and background services run. */
-    onReady?: (dependencies: Dependencies) => void | Promise<void>;
+    onReady?: (services: AppServices<TApp>) => void | Promise<void>;
     /**
      * First step of stop() (only if onReady ran), while requests are still
      * served: close websocket servers and other long-lived connections here,
      * otherwise they hold the HTTP drain open until `shutdown.timeoutMs`.
      */
-    beforeShutdown?: (dependencies: Dependencies) => void | Promise<void>;
+    beforeShutdown?: (services: AppServices<TApp>) => void | Promise<void>;
     /**
      * Last step of stop() (only if onReady ran): in-flight requests have
      * finished, the HTTP server is closed, and cron jobs and background
      * services are stopped. Release app resources here, e.g.
      * `onShutdown: () => prisma.$disconnect()`.
      */
-    onShutdown?: (dependencies: Dependencies) => void | Promise<void>;
+    onShutdown?: (services: AppServices<TApp>) => void | Promise<void>;
 };
 
 export type HttpConfig = {
@@ -162,8 +168,8 @@ export type FrontendConfig = {
 export type NotificationHandlers = Record<string, NotificationHandler>;
 
 export type NotificationsConfig = {
-    /** Handlers to register, or a factory receiving the dependencies (e.g. for EmailHandler). */
-    handlers?: NotificationHandlers | ((dependencies: Dependencies) => NotificationHandlers);
+    /** Handlers to register, or a factory receiving the stack services (e.g. for EmailHandler). */
+    handlers?: NotificationHandlers | ((services: StackServices) => NotificationHandlers);
 };
 
 export {isDevelopmentEnv} from "@server/libs/config/logging";
@@ -223,26 +229,30 @@ export type ShutdownConfig = {
     timeoutMs?: number;
 };
 
-export type StackConfig = {
+export type StackConfig<TApp extends object = NoAppServices> = {
     /**
      * The app's generated Prisma client (must include the stack base models).
      * The app owns it: the stack never disconnects it.
      */
     prisma: StackPrismaClient;
-    /** Additional API route classes, mounted under /api. */
-    routes?: RouteClass[];
     /**
-     * Factory for app-specific services. The returned object is merged onto
-     * the dependencies and available in every route and hook as
-     * `this.dependencies.<name>`. Type it by augmenting `CustomServices`.
-     * Custom services are attached after the factory returns.
+     * Builds the app's own services from the stack's, passing each one its
+     * collaborators: `services: (s) => ({invoices: new InvoiceService(s.prisma)})`.
+     * The returned services are handed, next to the stack's, to `routes`,
+     * `backgroundServices`, `cronJobs` and the hooks. Names must not collide
+     * with the stack's services.
      */
-    services?: (dependencies: Dependencies) => CustomServices;
+    services?: (stack: StackServices) => TApp;
+    /**
+     * The app's API routes, mounted under /api after the built-in ones:
+     * `routes: (s) => [new InvoiceRoute(s.invoices)]`.
+     */
+    routes?: (services: AppServices<TApp>) => BaseRoute[];
     /** Additional background services (started after listen, stopped on shutdown). */
-    backgroundServices?: (dependencies: Dependencies) => BackgroundService[];
+    backgroundServices?: (services: AppServices<TApp>) => BackgroundService[];
     /** Additional cron jobs for the built-in cron scheduler. */
-    cronJobs?: (dependencies: Dependencies) => CronJob[];
-    hooks?: StackHooks;
+    cronJobs?: (services: AppServices<TApp>) => CronJob[];
+    hooks?: StackHooks<TApp>;
     /**
      * App-defined role names, added to the built-in `owner` and `admin`.
      * Missing roles are created at boot; roles are never deleted.
@@ -262,7 +272,7 @@ export type StackConfig = {
 /**
  * The fully resolved configuration: StackConfig values, then environment
  * variables, then defaults. Computed once by createServer(); the stack reads
- * no environment variables afterwards. Available as `dependencies.config`.
+ * no environment variables afterwards. Available as `services.config`.
  */
 export type ResolvedStackConfig = {
     /** Raw NODE_ENV (undefined when unset). */
@@ -341,7 +351,7 @@ type Env = Record<string, string | undefined>;
  * Resolves StackConfig + environment into a ResolvedStackConfig.
  * Throws a ConfigError listing every problem; returns non-fatal warnings.
  */
-export function resolveConfig(config: StackConfig, env: Env = process.env): {config: ResolvedStackConfig; warnings: string[]} {
+export function resolveConfig<TApp extends object>(config: StackConfig<TApp>, env: Env = process.env): {config: ResolvedStackConfig; warnings: string[]} {
     const errors: string[] = [];
     const warnings: string[] = [];
 

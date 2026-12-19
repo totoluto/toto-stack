@@ -6,7 +6,8 @@ import {LoginRoute} from "@server/routes/api/auth/LoginRoute";
 import {MeRoute} from "@server/routes/api/auth/MeRoute";
 import {SetupRoute} from "@server/routes/api/auth/SetupRoute";
 import {LogoutRoute} from "@server/routes/api/auth/LogoutRoute";
-import {Dependencies} from "@server/libs/Dependencies";
+import type {StackServices} from "@server/libs/StackServices";
+import {LoginDeviceTrust} from "@server/libs/security/LoginDeviceTrust";
 import {CsrfRoute} from "@server/routes/api/auth/CsrfRoute";
 import {AccountRoute} from "@server/routes/api/account/AccountRoute";
 import {notFoundHandler, sendError} from "@server/libs/ErrorHandler";
@@ -14,46 +15,50 @@ import {ErrorCode} from "@shared/errorCodes";
 import type {FrontendConfig} from "@server/libs/config/StackConfig";
 import {UsersRoute} from "@server/routes/api/user/UsersRoute";
 
-/** A BaseRoute subclass; instantiated once per server with its dependencies. */
-export type RouteClass = new (dependencies: Dependencies) => BaseRoute;
-
-/** Built-in API routes that don't use the session (mounted before the session middleware). */
-const SESSIONLESS_ROUTES: RouteClass[] = [HealthRoute];
-
 /**
  * The built-in session-based API routes: the sign-in flow (/auth), the
  * signed-in user's own credentials (/account), and user management (/users).
  * Notifications, status and other app APIs are passed in `routes`.
  */
-const BUILTIN_ROUTES: RouteClass[] = [
-    LoginRoute,
-    LogoutRoute,
-    CsrfRoute,
-    MeRoute,
-    SetupRoute,
-    AccountRoute,
-    UsersRoute,
-];
+function builtinRoutes(s: StackServices): BaseRoute[] {
+    const devices = new LoginDeviceTrust(s.config);
 
-/** /api/health: no session lookup, so health checks never touch the session table. Other paths fall through. */
-export function registerSessionlessApiRoutes(dependencies: Dependencies): Router {
-    const router = Router();
+    return [
+        new LoginRoute(s.authService, s.authRateLimiter, devices),
+        new LogoutRoute(s.authService),
+        new CsrfRoute(s.authRateLimiter, s.requestSecurity),
+        new MeRoute(s.authService, s.setupService),
+        new SetupRoute(s.setupService, s.authRateLimiter, s.mfaService, s.userService, s.sessionService, devices),
+        new AccountRoute(s.authService, s.userService, s.mfaService, s.authRateLimiter),
+        new UsersRoute(s.userService, s.authRateLimiter, s.config.roles),
+    ];
+}
 
-    for (const RouteClass of SESSIONLESS_ROUTES) {
-        const route = new RouteClass(dependencies);
+function mount(router: Router, routes: BaseRoute[]): void {
+    for (const route of routes) {
         router.use(route.path, route.getRouter());
     }
+}
 
+/** /api/health: no session lookup, so health checks never touch the session table. Other paths fall through. */
+export function registerSessionlessApiRoutes(s: StackServices): Router {
+    const router = Router();
+    mount(router, [new HealthRoute(s.prisma)]);
     return router;
 }
 
-export function registerApiRoutes(dependencies: Dependencies, extraRoutes: RouteClass[] = []): Router {
+/**
+ * The session-based API: authenticates the caller once (req.user, see
+ * AuthService.authenticate), then the built-in routes, then the app's.
+ */
+export function registerApiRoutes(s: StackServices, appRoutes: BaseRoute[] = []): Router {
     const router = Router();
 
-    for (const RouteClass of [...BUILTIN_ROUTES, ...extraRoutes]) {
-        const route = new RouteClass(dependencies);
-        router.use(route.path, route.getRouter());
-    }
+    router.use(async (req, _res, next) => {
+        req.user = await s.authService.authenticate(req) ?? undefined;
+        next();
+    });
+    mount(router, [...builtinRoutes(s), ...appRoutes]);
 
     router.use((_req, res) => {
         sendError(res, 404, "API endpoint does not exist", {code: ErrorCode.NOT_FOUND});

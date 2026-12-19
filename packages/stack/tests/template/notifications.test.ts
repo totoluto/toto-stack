@@ -11,7 +11,7 @@ const REMOTE_SECRET = "upstream says: invalid token xoxb-123-SECRET";
 async function appWith(handlers: NotificationHandlers | undefined) {
     const server = makeServer({notifications: {handlers}});
     const app = await server.createApp();
-    const {userService} = server.dependencies;
+    const {userService} = server.services;
     const apiKey = await userService.issueApiKey((await userService.createUser("boss", "a-long-password", ["owner"])).id);
     const send = (body: object) => request(app).post("/api/notifications/send").set("Authorization", `Bearer ${apiKey}`).send(body);
     return {send};

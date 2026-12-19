@@ -41,7 +41,7 @@ describeDb("roles across restarts (H5)", () => {
 
     it("app roles and assignments survive a reboot with a different role config (add-only sync)", async () => {
         const first = await createRealServer(db.prisma(), {roles: ["editor"]});
-        await first.server.dependencies.userService.createUser("ed", "editor-password-1", ["editor"]);
+        await first.server.services.userService.createUser("ed", "editor-password-1", ["editor"]);
 
         // Reboot without the role configured, then with an extra one.
         await createRealServer(db.second(), {roles: []});

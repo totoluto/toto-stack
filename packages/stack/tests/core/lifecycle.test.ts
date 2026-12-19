@@ -6,7 +6,7 @@ import os from "node:os";
 import path from "node:path";
 import express from "express";
 import request from "supertest";
-import {BackgroundService, BaseRoute, Dependencies} from "toto-stack";
+import {BackgroundService, BaseRoute} from "toto-stack";
 import fakePrisma, {resetFakeDb} from "../fakePrisma";
 import {makeServer} from "./support";
 
@@ -38,8 +38,8 @@ function service(name: string, log: string[], fail?: "start" | "stop"): Backgrou
 class HangingRoute extends BaseRoute {
     public static hits = 0;
 
-    constructor(dependencies: Dependencies) {
-        super("/hang", dependencies, {auth: false});
+    constructor() {
+        super("/hang", {auth: false});
     }
 
     protected registerRoutes(): void {
@@ -156,7 +156,7 @@ describe("stop() (M14)", () => {
 
     it("closes lingering connections after shutdown.timeoutMs", async () => {
         HangingRoute.hits = 0;
-        const server = track(makeServer({http: {port: 0, host: "127.0.0.1"}, routes: [HangingRoute], shutdown: {timeoutMs: 200}}));
+        const server = track(makeServer({http: {port: 0, host: "127.0.0.1"}, routes: () => [new HangingRoute()], shutdown: {timeoutMs: 200}}));
         await server.start();
 
         const pending = new Promise<void>(resolve => {
@@ -220,15 +220,15 @@ describe("createApp() and per-instance state (H3/L22)", () => {
     it("keeps setup state per server instance", async () => {
         const first = makeServer();
         await first.createApp();
-        expect(first.dependencies.state.setupComplete).toBe(false);
+        expect(setupCached(first)).toBe(false);
 
         await fakePrisma.user.create({data: {username: "owner", password: "x", apiKey: "k"}});
         const second = makeServer();
         await second.createApp();
 
-        expect(second.dependencies.state.setupComplete).toBe(true);
-        expect(first.dependencies.state.setupComplete).toBe(false);
-        expect(second.dependencies).not.toBe(first.dependencies);
+        expect(setupCached(second)).toBe(true);
+        expect(setupCached(first)).toBe(false);
+        expect(second.services).not.toBe(first.services);
     });
 
     it("runs configureApp before body parsing, session and CSRF", async () => {
@@ -249,9 +249,9 @@ describe("createApp() and per-instance state (H3/L22)", () => {
 
     it("types and attaches custom services, rejecting name clashes", async () => {
         const server = makeServer({services: () => ({greeter: {greet: (name: string) => `hi ${name}`}})});
-        expect((server.dependencies as unknown as {greeter: {greet(name: string): string}}).greeter.greet("x")).toBe("hi x");
+        expect((server.services as unknown as {greeter: {greet(name: string): string}}).greeter.greet("x")).toBe("hi x");
 
-        expect(() => makeServer({services: () => ({prisma: {}})})).toThrow(/conflicts with a built-in dependency/);
+        expect(() => makeServer({services: () => ({prisma: {}})})).toThrow(/conflicts with a built-in service/);
     });
 });
 
@@ -331,7 +331,7 @@ describe("built-in routes (M10/M11)", () => {
     it("mounts app routes after the built-ins (the template's notifications and status)", async () => {
         const server = makeServer({notifications: {handlers: {ops: {send: async () => undefined}}}});
         const app = await server.createApp();
-        const {userService} = server.dependencies;
+        const {userService} = server.services;
         const apiKey = await userService.issueApiKey((await userService.createUser("boss", "a-long-password", ["owner"])).id);
         const asOwner = (path: string) => request(app).get(path).set("Authorization", `Bearer ${apiKey}`);
 
@@ -340,3 +340,8 @@ describe("built-in routes (M10/M11)", () => {
         expect((await request(app).get("/api/status")).status).toBe(200);
     });
 });
+
+/** SetupService's private cache (set at boot and once setup completes), read without re-checking the database. */
+function setupCached(server: {services: {setupService: object}}): boolean {
+    return (server.services.setupService as unknown as {setupComplete: boolean}).setupComplete;
+}
