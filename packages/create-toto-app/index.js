@@ -30,7 +30,7 @@ Creates a new toto-stack app in <directory> (a valid npm package name),
 or in the current directory when <directory> is "." (it must be empty).
 
 Options:
-  --git          Initialize a git repository in the new app (default)
+  --git          Initialize a git repository with an initial commit (default)
   --no-git       Do not initialize a git repository
   -h, --help     Show this help
   -v, --version  Show the create-toto-app version
@@ -149,12 +149,22 @@ function personalizePackageJson(pkgPath, appName) {
     writeFileSync(pkgPath, JSON.stringify(pkg, null, 2) + "\n");
 }
 
-function initGit(targetDir) {
+/** Initializes a repository and commits the scaffold. Returns "committed", "initialized" (the commit failed) or false. */
+function initGit(targetDir, env) {
+    const git = (...args) => execFileSync("git", args, {cwd: targetDir, env, stdio: "ignore"});
     try {
-        execFileSync("git", ["init", "--quiet"], {cwd: targetDir, stdio: "ignore"});
-        return true;
+        git("init", "--quiet");
     } catch {
         return false;
+    }
+    try {
+        git("add", "--all");
+        // .env holds the generated secrets: never commit it, even if a customized .gitignore misses it.
+        git("rm", "--cached", "--quiet", "--ignore-unmatch", ".env");
+        git("commit", "--quiet", "--no-verify", "-m", "Initial commit from create-toto-app");
+        return "committed";
+    } catch {
+        return "initialized";
     }
 }
 
@@ -225,6 +235,8 @@ function nextSteps({appName, dirArg, packageManager, gitInitialized}) {
     }
     if (gitInitialized === false) {
         notes.push("git init failed (is git installed?); the app was created without a repository.");
+    } else if (gitInitialized === "initialized") {
+        notes.push("The initial git commit failed (set git user.name and user.email); the files are staged, commit them yourself.");
     }
     return {title: `Created ${appName}`, lines, notes};
 }
@@ -315,7 +327,7 @@ export function main({
 
         personalizePackageJson(path.join(targetDir, "package.json"), appName);
 
-        if (args.values.git) gitInitialized = initGit(targetDir);
+        if (args.values.git) gitInitialized = initGit(targetDir, {...process.env, ...env});
     } catch (e) {
         cleanupTarget(targetDir, target.created);
         return fail(`Scaffolding failed (the partially created files were removed): ${e.message}`);
