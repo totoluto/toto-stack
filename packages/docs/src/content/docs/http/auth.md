@@ -19,6 +19,7 @@ sidebar:
 | `setup-verify` | Setup started; waiting for the TOTP code | `POST /api/auth/setup/verify` |
 | `login` | Not signed in (also: wrong credentials) | `POST /api/auth/login` |
 | `otp` | Password accepted; waiting for the TOTP code (also: wrong code) | `POST /api/auth/login/verify` |
+| `mfa-setup` | Password accepted for an owner/admin without MFA; enroll with the returned `qrCode`/`key` (also: wrong code) | `POST /api/auth/login/enroll` |
 | `authenticated` | Signed in; `user` is set | |
 
 `user` is `null` in every state except `authenticated`.
@@ -57,6 +58,7 @@ Fetch a new token after every login, MFA completion, setup or logout, because th
 Response 200 with an auth state:
 - **`login`:** wrong username or password. The response is identical, and takes the same time, for unknown users.
 - **`otp`:** the password is correct and MFA is enabled. The session gets a new id and holds the pending login for 10 minutes.
+- **`mfa-setup`:** the password is correct, but the account is an owner or admin without MFA. The response also carries `qrCode` and `key`; enroll within 10 minutes (`POST /api/auth/login/enroll`).
 - **`authenticated`:** signed in. The session gets a new id, and the browser gets a **device cookie** (below).
 
 A new login replaces any pending MFA login or setup of the session.

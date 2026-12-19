@@ -10,7 +10,26 @@ export default defineConfig({
     integrations: [starlight({
         title: 'toto-stack',
         logo: {src: './src/assets/logo.svg'},
-        description: 'Build, extend and deploy secure full-stack TypeScript applications.',
+        // Code blocks in the site palette. Expressive Code derives colours from these, so they must be literal values.
+        expressiveCode: {
+            themes: ['github-dark-default', 'github-light-default'],
+            styleOverrides: {
+                borderRadius: '0.75rem',
+                borderColor: ({theme}) => (theme.type === 'dark' ? '#262626' : '#e2e4ec'),
+                codeBackground: ({theme}) => (theme.type === 'dark' ? '#121212' : '#f8f9fc'),
+                codeFontSize: '0.875rem',
+                codeLineHeight: '1.7',
+                uiFontSize: '0.8125rem',
+                frames: {
+                    editorTabBarBackground: ({theme}) => (theme.type === 'dark' ? '#0f0f0f' : '#f0f1f6'),
+                    editorActiveTabBackground: ({theme}) => (theme.type === 'dark' ? '#121212' : '#f8f9fc'),
+                    editorActiveTabIndicatorTopColor: ({theme}) => (theme.type === 'dark' ? '#87a2ff' : '#3f51b5'),
+                    editorActiveTabIndicatorBottomColor: 'transparent',
+                    terminalTitlebarBackground: ({theme}) => (theme.type === 'dark' ? '#0f0f0f' : '#f0f1f6'),
+                    frameBoxShadowCssValue: 'none',
+                },
+            },
+        },
         social: [{icon: 'github', label: 'GitHub', href: 'https://github.com/totoluto/toto-stack'}],
         editLink: {baseUrl: 'https://github.com/totoluto/toto-stack/edit/master/packages/docs/'},
         customCss: ['./src/styles/custom.css'],
