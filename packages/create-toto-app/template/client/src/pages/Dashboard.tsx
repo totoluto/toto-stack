@@ -1,6 +1,13 @@
+import { Link } from "react-router";
 import { useUser } from "toto-stack/client";
 import "@client/styles/panels.css";
-import { FaUser, FaShieldAlt, FaCog } from "react-icons/fa";
+import { FaUser, FaTerminal } from "react-icons/fa";
+
+const NEXT_STEPS = [
+  { command: "npx toto-cli add route <Name>", text: "An API route in server/routes, registered for you." },
+  { command: "npx toto-cli add service <Name>", text: "A service in server/services, injected where you pass it." },
+  { command: "client/src/AppRoutes.tsx", text: "Add pages to the client router." },
+];
 
 export default function Dashboard() {
   const { user } = useUser();
@@ -9,87 +16,44 @@ export default function Dashboard() {
     return (
       <section className="page-container">
         <div className="empty-state">
-          <p>Loading user data...</p>
+          <p role="status">Loading user data…</p>
         </div>
       </section>
     );
   }
-
-  const roles = user.roles?.length > 0 ? user.roles.join(", ") : "User";
 
   return (
     <section className="page-container">
       <header className="page-header">
         <div>
           <h1>Welcome, {user.username}</h1>
-          <div className="page-meta">
-            <span>Dashboard</span>
-            <span aria-hidden="true">·</span>
-            <span>Authenticated</span>
-          </div>
+          <div className="page-meta"><span>Dashboard</span></div>
         </div>
       </header>
 
       <div className="dashboard-grid">
         <article className="plate-panel">
           <div className="panel-header">
-            <FaUser size={24} aria-hidden="true" />
+            <FaUser size={18} aria-hidden="true" />
             <h2>Account</h2>
           </div>
-          <div className="compact-list">
-            <div className="compact-row">
-              <strong>User ID</strong>
-              <span>{user.id}</span>
-            </div>
-            <div className="compact-row">
-              <strong>Username</strong>
-              <span>{user.username}</span>
-            </div>
-            <div className="compact-row">
-              <strong>Roles</strong>
-              <span>{roles}</span>
-            </div>
-          </div>
+          <dl className="compact-list">
+            <div className="compact-row"><dt>Username</dt><dd>{user.username}</dd></div>
+            <div className="compact-row"><dt>Roles</dt><dd>{user.roles.length > 0 ? user.roles.join(", ") : "No roles"}</dd></div>
+          </dl>
+          <Link className="panel-link" to="/admin/settings">Manage account and security →</Link>
         </article>
 
         <article className="plate-panel">
           <div className="panel-header">
-            <FaShieldAlt size={24} aria-hidden="true" />
-            <h2>Security</h2>
+            <FaTerminal size={18} aria-hidden="true" />
+            <h2>Build your app</h2>
           </div>
-          <div className="compact-list">
-            <div className="compact-row">
-              <strong>Status</strong>
-              <span className="status-active">
-                Authenticated
-              </span>
-            </div>
-            <div className="compact-row">
-              <strong>Session</strong>
-              <span>Active</span>
-            </div>
-          </div>
-        </article>
-
-        <article className="plate-panel" style={{ gridColumn: "1 / -1" }}>
-          <div className="panel-header">
-            <FaCog size={24} aria-hidden="true" />
-            <h2>Getting Started</h2>
-          </div>
-          <div className="compact-list">
-            <div className="compact-row">
-              <strong>✓ Account Created</strong>
-              <span>Your account is set up and ready to use.</span>
-            </div>
-            <div className="compact-row">
-              <strong>✓ Authentication Configured</strong>
-              <span>Password sign-in with configurable TOTP two-factor authentication.</span>
-            </div>
-            <div className="compact-row">
-              <strong>→ Build your app</strong>
-              <span>Add API routes in server/index.ts and pages in client/src/AppRoutes.tsx.</span>
-            </div>
-          </div>
+          <dl className="compact-list">
+            {NEXT_STEPS.map(({ command, text }) => (
+              <div className="compact-row" key={command}><dt><code>{command}</code></dt><dd>{text}</dd></div>
+            ))}
+          </dl>
         </article>
       </div>
     </section>
