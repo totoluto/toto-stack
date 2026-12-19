@@ -2,6 +2,7 @@ import {type FormEvent, useEffect, useState} from "react";
 import {useSubmit} from "@client/hooks/useSubmit";
 import {apiFetch, canGrantRole, Role, useUser} from "toto-stack/client";
 import {requiresMfa} from "toto-stack/shared";
+import {roleLabel} from "@client/lib/roles";
 import {errorMessage} from "@client/lib/apiErrors";
 
 type ListedUser = {
@@ -65,7 +66,7 @@ export function UsersSettings() {
             setPassword("");
             setCurrentPassword("");
             if (!roles.every(role => canGrantRole(user?.roles, role))) {
-                throw new Error("Only owners can grant owner or admin.");
+                throw new Error("Only owners can grant Owner or Administrator.");
             }
             await apiFetch("/api/users", {method: "POST", body: JSON.stringify(payload)});
             setUsername("");
@@ -107,7 +108,7 @@ export function UsersSettings() {
                 <thead><tr><th scope="col">Username</th><th scope="col">Roles</th><th scope="col">MFA</th><th scope="col">Created</th><th scope="col">Actions</th></tr></thead>
                 <tbody>{users.length === 0 && !listError && <tr><td colSpan={5}>No users found.</td></tr>}{users.map(target => <tr key={target.id}>
                     <th scope="row">{target.username}</th>
-                    <td>{target.roles.map(role => <span className="status-pill" key={role}>{role}</span>)}</td>
+                    <td>{target.roles.map(role => <span className="status-pill" key={role} title={role}>{roleLabel(role)}</span>)}</td>
                     <td>{target.otpEnabled ? "Enabled" : "Not enabled"}</td>
                     <td>{target.createdAt.slice(0, 10)}</td>
                     <td>{confirmId === target.id ? <div className="settings-danger">
@@ -139,9 +140,9 @@ export function UsersSettings() {
                 <legend>Roles</legend>
                 <div className="role-options">{availableRoles.map(role => <label className="role-option" key={role}>
                     <input type="checkbox" name="roles" value={role} checked={selectedRoles.includes(role)} disabled={!canGrantRole(user?.roles, role)} onChange={event => toggleRole(role, event.target.checked)} />
-                    <span>{role}</span>
+                    <span>{roleLabel(role)}</span>
                 </label>)}</div>
-                <p id="users-roles-help">Leave all unchecked for no roles. Only owners can grant owner or admin.{requiresMfa(selectedRoles) && " Owners and admins set up two-factor authentication at their first sign-in."}</p>
+                <p id="users-roles-help">Leave all unchecked for no roles. Only owners can grant Owner or Administrator.{requiresMfa(selectedRoles) && " Owners and admins set up two-factor authentication at their first sign-in."}</p>
             </fieldset>
             <div className="settings-actions"><button type="submit" className="settings-button" disabled={pending}>{pending && deletingId === null ? "Creating user…" : "Create user"}</button></div>
         </form>

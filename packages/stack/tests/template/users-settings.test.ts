@@ -4,6 +4,7 @@ import {createElement as h} from "react";
 import {cleanup, fireEvent, render, screen, waitFor, within} from "@testing-library/react";
 import {clearCsrfToken, UserAuthState, UserContext, type UserContextType} from "toto-stack/client";
 import {UsersSettings} from "@client/components/settings/UsersSettings";
+import {roleLabel} from "@client/lib/roles";
 
 const users = [
     {id: 1, username: "primary-owner", roles: ["owner"], otpEnabled: true, createdAt: "2026-01-01T00:00:00Z"},
@@ -40,6 +41,10 @@ const disabled = (element: HTMLElement) => (element as HTMLButtonElement).disabl
 
 beforeEach(clearCsrfToken);
 afterEach(cleanup);
+
+it("labels role keys instead of showing them raw", () => {
+    expect(["owner", "admin", "custom-role", "billing_viewer"].map(roleLabel)).toEqual(["Owner", "Administrator", "Custom role", "Billing viewer"]);
+});
 
 describe("Users settings", () => {
     it("requires the actor password for creation and clears both secrets at submission", async () => {
@@ -90,7 +95,7 @@ describe("Users settings", () => {
         fireEvent.change(screen.getByLabelText("Username"), {target: {value: "new-user"}});
         fireEvent.change(screen.getByLabelText("Password"), {target: {value: "new-password-123"}});
         fireEvent.change(within(screen.getByRole("form", {name: "Create user"})).getByLabelText("Your current password"), {target: {value: "actor-password-123"}});
-        if (roles) fireEvent.click(screen.getByRole("checkbox", {name: roles}));
+        if (roles) fireEvent.click(screen.getByRole("checkbox", {name: roleLabel(roles)}));
         fireEvent.submit(screen.getByRole("form", {name: "Create user"}));
         expect((await screen.findByRole("alert")).textContent).toBe(expected);
         expect((screen.getByLabelText("Password") as HTMLInputElement).value).toBe("");
@@ -99,7 +104,7 @@ describe("Users settings", () => {
         const post = fetch.mock.calls.find(([, init]) => init?.method === "POST")!;
         expect(JSON.parse(String(post[1]?.body))).toEqual({username: "new-user", password: "new-password-123", roles: roles ? [roles] : [], currentPassword: "actor-password-123"});
         expect(screen.queryByText("User created.")).toBeNull();
-        if (roles) fireEvent.click(screen.getByRole("checkbox", {name: roles}));
+        if (roles) fireEvent.click(screen.getByRole("checkbox", {name: roleLabel(roles)}));
         fireEvent.change(screen.getByLabelText("Password"), {target: {value: "retry-password-123"}});
         fireEvent.change(screen.getByLabelText("Your current password"), {target: {value: "retry-actor-password"}});
         fireEvent.submit(screen.getByRole("form", {name: "Create user"}));
@@ -225,9 +230,9 @@ describe("Users settings", () => {
         await screen.findByRole("table", {name: "Users"});
         const group = within(screen.getByRole("group", {name: "Roles"}));
         expect(group.getAllByRole("checkbox").map(box => (box as HTMLInputElement).value)).toEqual(ROLES);
-        expect(disabled(group.getByRole("checkbox", {name: "owner"}))).toBe(true);
-        expect(disabled(group.getByRole("checkbox", {name: "admin"}))).toBe(true);
-        expect(disabled(group.getByRole("checkbox", {name: "editor"}))).toBe(false);
+        expect(disabled(group.getByRole("checkbox", {name: "Owner"}))).toBe(true);
+        expect(disabled(group.getByRole("checkbox", {name: "Administrator"}))).toBe(true);
+        expect(disabled(group.getByRole("checkbox", {name: "Editor"}))).toBe(false);
     });
     it("creates an owner-selected account, clears its password, blocks duplicate submissions and refreshes users", async () => {
         let release!: () => void;
@@ -248,7 +253,7 @@ describe("Users settings", () => {
         fireEvent.change(screen.getByLabelText("Username"), {target: {value: " new-user "}});
         fireEvent.change(screen.getByLabelText("Password"), {target: {value: "new-password-123"}});
         fireEvent.change(within(screen.getByRole("form", {name: "Create user"})).getByLabelText("Your current password"), {target: {value: "actor-password-123"}});
-        for (const role of ["owner", "admin", "custom-role"]) fireEvent.click(screen.getByRole("checkbox", {name: role}));
+        for (const role of ["Owner", "Administrator", "Custom role"]) fireEvent.click(screen.getByRole("checkbox", {name: role}));
         expect(screen.getByText(/set up two-factor authentication at their first sign-in/)).toBeTruthy();
         const form = screen.getByRole("form", {name: "Create user"});
         fireEvent.submit(form);
@@ -279,9 +284,9 @@ describe("Users settings", () => {
         mount();
         expect(screen.getByText("Loading users…")).toBeTruthy();
         await screen.findByRole("table", {name: "Users"});
-        expect(row("primary-owner").getByText("owner")).toBeTruthy();
+        expect(row("primary-owner").getByText("Owner")).toBeTruthy();
         expect(row("primary-owner").getByText("Enabled")).toBeTruthy();
-        expect(row("app-user").getByText("editor")).toBeTruthy();
+        expect(row("app-user").getByText("Editor")).toBeTruthy();
         expect(row("app-user").getByText("2026-01-04")).toBeTruthy();
         for (const name of ["primary-owner", "current-admin", "other-admin"]) {
             expect(disabled(row(name).getByRole("button", {name: `Delete ${name}`}))).toBe(true);
