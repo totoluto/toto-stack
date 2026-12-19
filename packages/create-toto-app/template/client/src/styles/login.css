@@ -6,22 +6,22 @@
   min-height: 100dvh;
   width: 100%;
   padding: max(2rem, env(safe-area-inset-top)) max(1rem, env(safe-area-inset-right)) max(2rem, env(safe-area-inset-bottom)) max(1rem, env(safe-area-inset-left));
-  background: radial-gradient(ellipse at 50% 15%, rgba(63, 81, 181, 0.1), transparent 60%), var(--bg-primary);
+  background: radial-gradient(ellipse 60% 40% at 50% 0%, rgba(63, 81, 181, 0.16), transparent 70%), var(--bg-primary);
 }
 .login {
   width: 100%;
-  max-width: 27rem;
+  max-width: 25rem;
   min-width: 0;
-  padding: clamp(1.25rem, 5vw, 2.5rem);
+  padding: clamp(1.25rem, 5vw, 2.25rem);
   border: 1px solid var(--surface-border);
-  border-radius: 1.5rem;
-  background: linear-gradient(145deg, var(--surface-highlight), transparent 65%), var(--bg-elevated);
-  box-shadow: var(--shadow-l);
+  border-radius: 0.875rem;
+  background: var(--bg-secondary);
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.4);
 }
-.login h2 { font-size: 1.5rem; text-align: center; margin: 0 0 1rem; }
+.login h2 { font-size: 1.375rem; letter-spacing: -0.03em; text-align: center; margin: 0 0 1.25rem; }
 .login input { font-size: 1rem; }
-.login .logo-container { text-align: center; margin-bottom: 1.75rem; }
-.login .logo-container img { width: 4.5rem; height: auto; }
+.login .logo-container { text-align: center; margin-bottom: 1.25rem; }
+.login .logo-container img { width: 2.75rem; height: auto; }
 .login button { width: 100%; }
 .login p { margin: 0 auto 1.5rem; text-align: center; font-size: 0.9375rem; line-height: 1.6; }
 .login .center-items img { max-width: 100%; height: auto; border-radius: 0.75rem; }
