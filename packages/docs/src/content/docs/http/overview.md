@@ -18,7 +18,7 @@ Start with the conventions below before using an endpoint. Body schemas live in 
 
 ## Conventions
 
-**Envelope.** Every response except `GET /api/health` uses the [standard envelope](https://github.com/totoluto/toto-stack/blob/master/packages/stack/README.md#errors): `{status, message, data?, code?, details?}`. Every error carries a `code` (see [`ErrorCode`](https://github.com/totoluto/toto-stack/blob/master/packages/stack/README.md#errors)). Branch on `code`, not `message`.
+**Envelope.** Every response except `GET /api/health` uses the [standard envelope](#errors): `{status, message, data?, code?, details?}`. Every error carries a `code` (see [Errors](#errors)). Branch on `code`, not `message`.
 
 **Authentication.** A request authenticates in one of two ways:
 - **Session cookie:** `connect.sid` in development, `__Host-connect.sid` in production, or your `session.cookieName`.
@@ -64,3 +64,72 @@ Unknown `/api` paths answer 404 `NOT_FOUND` (`"API endpoint does not exist"`).
 ## Reference coverage
 
 Endpoint entries use headings of the form `` ### `METHOD /api/path` ``. From the repository root, run `node packages/docs/scripts/check-http.mjs` to compare these pages with registered framework and template routes. From `packages/docs`, run `node scripts/check-http.mjs`. The checker follows the current literal route arrays, server mount prefixes, and `BaseRoute` path registrations. It rejects dynamic paths or route lists rather than guessing. It verifies explicit endpoint coverage, not implicit Express `HEAD` handling, middleware `OPTIONS` responses, response behavior, or prose.
+
+## Errors
+
+Every API response uses one envelope:
+
+```ts
+type WebResponse<T> = {
+    status: "success" | "error";
+    message: string;
+    data?: T;        // success responses
+    code?: string;   // machine-readable error code: set on every error the stack sends (an ErrorCode)
+    details?: unknown; // e.g. validation issues: [{path, message}]
+};
+```
+
+`GET /api/health` is the only exception: health checkers expect a plain object, so it returns one. Branch on `code` in clients, never on `message`.
+
+**`ErrorCode`** is exported from all three entries (`toto-stack`, `toto-stack/client`, `toto-stack/shared`). Every error response the stack sends carries one; your own routes may add codes of their own (`AppError(status, message, {code})`).
+
+**Generic codes,** sent by any route, or derived from the status when nothing more specific applies:
+
+| Code | Status | Meaning |
+|---|---|---|
+| `BAD_REQUEST` | 400 | Malformed request (no more specific code). |
+| `INVALID_JSON` | 400 | The body is not valid JSON (`"Malformed JSON request body."`). |
+| `VALIDATION_FAILED` | 400 | The body failed schema validation; `details` lists `{path, message}` issues. |
+| `UNAUTHORIZED` | 401 | Not signed in: no, expired or ended session, or an invalid API key. |
+| `FORBIDDEN` | 403 | Signed in, but missing the required role. |
+| `NOT_FOUND` | 404 | No such endpoint or resource (`"API endpoint does not exist"` under `/api`, `"Not Found"` elsewhere). |
+| `CONFLICT` | 409 | Conflicts with the current state (no more specific code). |
+| `PAYLOAD_TOO_LARGE` | 413 | The body exceeds `http.bodyLimit`. |
+| `UNSUPPORTED_MEDIA_TYPE` | 415 | Unsupported body encoding or charset. |
+| `RATE_LIMITED` | 429 | A rate limit was hit; see `Retry-After`. |
+| `OVERLOADED` | 503 | Too many password checks are queued (`security.passwordHashing`); retry after `Retry-After: 1`. |
+| `INTERNAL_ERROR` | 500 | Unexpected server error. Details are logged, not sent. |
+| `SERVICE_UNAVAILABLE` | 503 | Temporarily unavailable (no more specific code). |
+
+**5xx responses.** In production, a 5xx carries its own message and code only if the error is exposed (`AppError(..., {expose: true})`, like `OVERLOADED`). Otherwise it gets the status text and the status's generic code (`INTERNAL_ERROR` or `SERVICE_UNAVAILABLE`). In development the real message and code are sent. Body-parser failures always get the generic messages above; the parser's detail goes only to the log.
+
+**Specific codes:**
+
+| Code | Status | Meaning |
+|---|---|---|
+| `CSRF_INVALID` | 403 | Missing or invalid `X-CSRF-Token`. Fetch a new token from `GET /api/auth/csrf` and retry (`apiFetch` does this). |
+| `ORIGIN_NOT_ALLOWED` | 403 | The `Origin` header isn't in the allowlist. |
+| `BEARER_NOT_ALLOWED` | 400 | A session-only endpoint was called with `Authorization: Bearer`. |
+| `SETUP_COMPLETED` | 403 | Setup is already done (also when a concurrent setup won). |
+| `SETUP_TOKEN_INVALID` | 403 | Wrong setup token. |
+| `SETUP_TOKEN_CHANGED` | 403 | The setup token changed since `/setup/start` (for example a restart with a generated token); start again. |
+| `SETUP_NOT_STARTED` | 400 | `/setup/verify` without a live `/setup/start`. |
+| `MFA_NOT_PENDING` | 401 | `/login/verify` or `/login/enroll` without a live pending sign-in; log in again. |
+| `MFA_INVALID` | 400 | Wrong, expired or already used TOTP code (account endpoints). |
+| `MFA_ALREADY_ENABLED` | 409 | |
+| `MFA_NOT_ENABLED` | 409 | |
+| `MFA_ENROLLMENT_NOT_STARTED` | 400 | `/account/mfa/verify` without a live `/account/mfa/start`. |
+| `MFA_REQUIRED` | 403 | Owners and admins can't turn MFA off. |
+| `PASSWORD_CONFIRMATION_FAILED` | 403 | The current password given for a sensitive change is wrong. |
+| `USERNAME_TAKEN` | 409 | |
+| `ROLE_NOT_GRANTABLE` | 403 | Only an owner may grant `owner`/`admin`. |
+| `INVALID_USER_ID` | 400 | |
+| `USER_NOT_FOUND` | 404 | |
+| `CANNOT_DELETE_SELF` | 400 | |
+| `USER_PROTECTED` | 403 | Owners can't be deleted; admins can't delete admins. |
+| `NO_HANDLERS` | 503 | The scaffolded app's `POST /api/notifications/send` with no handler configured. |
+| `UNKNOWN_HANDLER` | 400 | `handlers` names an unknown id; `details.unknown` lists them. |
+| `DELIVERY_FAILED` | 502 | Every targeted handler failed; `details.results` has the per-handler flags. |
+| `INVALID_RESPONSE` | (client only) | `apiFetch`: the response wasn't the API's JSON envelope, e.g. a proxy's HTML error page. Never sent by the server. |
+
+A wrong password or TOTP code at login is **not** an error. `POST /api/auth/login` answers 200 with `authState: "login"` (wrong credentials), `"otp"` (MFA code required) or `"mfa-setup"` (an owner/admin must enroll); `/login/verify` and `/login/enroll` answer with the same state again for a wrong code.

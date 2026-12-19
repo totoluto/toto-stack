@@ -13,7 +13,7 @@ The package provides the complete sign-in flow and account-security endpoints. T
 2. Submit `POST /api/auth/setup/start` with `{username, password, setupToken}`. Use `SETUP_TOKEN` from your environment, or the one-time token printed to stderr when no user exists.
 3. Show the returned authenticator enrollment and submit a current code to `POST /api/auth/setup/verify` as `{token}`.
 
-The first account is the owner and enrolls MFA as part of setup. A database transaction and singleton setup lock prevent two concurrent requests from claiming ownership. Pending setup expires after 10 minutes. If the setup token changes, restart the flow; `SETUP_TOKEN_CHANGED` rejects the old pending setup.
+The first account is the owner and enrolls MFA as part of setup. Owners and admins must use MFA: an admin without it gets the `mfa-setup` state (with a QR code) after the password step and finishes signing in through `POST /api/auth/login/enroll`. Check `requiresMfa(roles)` from `toto-stack/shared` in custom clients. A database transaction and singleton setup lock prevent two concurrent requests from claiming ownership. Pending setup expires after 10 minutes. If the setup token changes, restart the flow; `SETUP_TOKEN_CHANGED` rejects the old pending setup.
 
 Complete setup immediately after deploying. For multiple instances, configure the same `SETUP_TOKEN` rather than relying on per-process generated tokens.
 

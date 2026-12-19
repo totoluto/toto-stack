@@ -5,12 +5,12 @@ sidebar:
   order: 4
 ---
 
-Use `cronJobs` for scheduled work and `backgroundServices` for workers that live as long as the server. Both factories receive the server dependencies, including your [custom services](/toto-stack/guides/services/).
+Use `cronJobs` for scheduled work and `backgroundServices` for workers that live as long as the server. Both factories receive the stack services and your [custom services](/toto-stack/guides/services/).
 
 ## Register work
 
 ```ts
-import {createServer, Logger, type BackgroundService, type CronJob, type Dependencies} from "toto-stack";
+import {createServer, Logger, type BackgroundService, type CronJob, type StackPrismaClient} from "toto-stack";
 import {prisma} from "./prisma.js";
 
 class NightlyReport implements CronJob {
@@ -18,10 +18,10 @@ class NightlyReport implements CronJob {
     readonly cronExpression = "0 3 * * *";  // node-cron syntax (5 fields, or 6 with seconds)
     readonly timezone = "Europe/Zurich";    // IANA zone; default "UTC"
 
-    constructor(private readonly deps: Dependencies) {}
+    constructor(private readonly prisma: StackPrismaClient) {}
 
     async run({signal}: {signal: AbortSignal}): Promise<void> {
-        const users = await this.deps.prisma.user.count();
+        const users = await this.prisma.user.count();
         if (signal.aborted) return; // the server is stopping
         new Logger("NightlyReport").info("Report", {users});
     }
@@ -42,7 +42,7 @@ class QueueWorker implements BackgroundService {
 
 createServer({
     prisma,
-    cronJobs: deps => [new NightlyReport(deps)],
+    cronJobs: services => [new NightlyReport(services.prisma)],
     backgroundServices: () => [new QueueWorker()],
 });
 ```

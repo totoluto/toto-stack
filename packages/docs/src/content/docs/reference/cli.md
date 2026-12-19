@@ -1,6 +1,6 @@
 ---
 title: CLI reference
-description: Scaffolder options, generated files and secrets, package managers, and application scripts.
+description: "create-toto-app and toto-cli: scaffolding, generated files, generators, and application scripts."
 sidebar:
   order: 1
 ---
@@ -25,7 +25,7 @@ Creates a new toto-stack app in <directory> (a valid npm package name),
 or in the current directory when <directory> is "." (it must be empty).
 
 Options:
-  --git          Initialize a git repository in the new app (default)
+  --git          Initialize a git repository with an initial commit (default)
   --no-git       Do not initialize a git repository
   -h, --help     Show this help
   -v, --version  Show the create-toto-app version
@@ -33,6 +33,7 @@ Options:
 
 - **Directory name:** `<directory>` becomes the package name. It must be lowercase and use only letters, digits, `-`, `_` and `.`. Use `.` to scaffold into the current, empty directory, which is then named after the directory.
 - **Options with `npm create`:** pass them after `--`, for example `npm create toto-app@latest my-app -- --git`.
+- **Git:** the app is committed as "Initial commit from create-toto-app". The generated `.env` is never part of it. Without a git identity the repository is still created, with the files staged.
 - **Failures:** the CLI refuses non-empty directories and existing files. If scaffolding fails, it removes what it created.
 - **Package manager:** the CLI detects the one you invoked it with (npm, pnpm, Yarn, Bun) and prints matching next steps.
 - **Colour:** output is plain when it isn't a terminal or `NO_COLOR` is set.
@@ -47,6 +48,7 @@ my-app/
 ├── server/
 │   ├── index.ts                 createServer({...}): add your services, jobs and hooks here
 │   ├── routes/                  the app's API routes (notifications, status): yours to edit
+│   ├── services/                the app's services, built in createServices()
 │   └── prisma.ts                Prisma client with the MariaDB driver adapter
 ├── prisma/
 │   ├── schema.prisma            toto-stack's models (User, Role, UserRole, Session, SetupLock): add your own
@@ -75,6 +77,29 @@ The first run therefore works without editing anything. It contains secrets: don
 
 
 The framework owns auth, account security, user management and readiness. The generated `server/routes` contains **only notifications and status**, registered in `server/routes/index.ts`; those implementations belong to your app. See [Architecture](/toto-stack/start/architecture/).
+
+## toto-cli
+
+`toto-stack` ships a code generator for the scaffolded layout. Run it from the app's root directory:
+
+```
+Usage: toto-cli add <route|service> <Name> [options]
+
+  add route <Name>     server/routes/<Name>Route.ts, registered in server/routes/index.ts
+      --path <path>    Mount path below /api (default: /<name-in-kebab-case>)
+      --public         No authentication required
+      --roles <a,b>    Required roles (any of them; owner/admin hierarchy applies)
+  add service <Name>   server/services/<Name>Service.ts, registered in server/services/index.ts
+```
+
+```bash
+npx toto-cli add route invoices --roles admin   # /api/invoices, admins and owners
+npx toto-cli add service invoice                # invoiceService: new InvoiceService(stack.prisma)
+```
+
+- Names may be kebab-case, camelCase or PascalCase; the `Route`/`Service` suffix is added once.
+- It never overwrites a file. It inserts the import and the registration above the marker comments in the index files; if a marker is missing, it prints the two lines to add by hand.
+- Generated routes start without services and generated services receive Prisma: edit the constructors, then pass what they need in the factories.
 
 ## Package managers
 

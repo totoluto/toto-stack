@@ -9,18 +9,15 @@ sidebar:
 
 `toto-stack` and `create-toto-app` are released together with the **same version number**: they form a Changesets "fixed" group. A scaffolded app depends on `toto-stack@^<version of the create-toto-app that generated it>`.
 
-While the version is **0.x**:
+Versions follow [semantic versioning](https://semver.org):
 
 | Bump | Example | May contain |
 |---|---|---|
-| patch | 0.2.0 → 0.2.1 | Bug and security fixes, and backwards-compatible additions. No breaking changes, no schema changes. |
-| minor | 0.2.x → 0.3.0 | **Breaking changes**: API, configuration, HTTP behaviour or **Prisma schema** (and anything else released with them). |
+| patch | 1.0.0 → 1.0.1 | Bug and security fixes. |
+| minor | 1.0.x → 1.1.0 | Backwards-compatible features. No schema changes. |
+| major | 1.x → 2.0.0 | **Breaking changes**: API, configuration, HTTP behaviour or **Prisma schema**. |
 
-npm's caret range on a 0.x version only allows patches: `^0.2.0` means `>=0.2.0 <0.3.0`. So:
-- `npm update toto-stack` brings in **patch releases only**.
-- Moving to a new minor is an explicit step: `npm install toto-stack@^0.3.0`, following the notes below.
-
-Only the latest minor line receives fixes (see [SECURITY.md](https://github.com/totoluto/toto-stack/blob/master/SECURITY.md#supported-versions)). After 1.0, regular semver applies (breaking changes only in majors).
+`npm update toto-stack` brings in minors and patches within your major. Moving to a new major is an explicit step (`npm install toto-stack@^2.0.0`), following the notes below. Only the latest major line receives security fixes.
 
 Every release has notes in the package changelogs (`packages/stack/CHANGELOG.md` and `packages/create-toto-app/CHANGELOG.md`, maintained by Changesets and shipped in both npm packages) and on the GitHub releases page. Breaking changes and schema changes are called out there.
 
@@ -34,20 +31,35 @@ Every release has notes in the package changelogs (`packages/stack/CHANGELOG.md`
 
 To see what changed in the template between two releases, diff `packages/create-toto-app/template` between the two release tags (`create-toto-app@<version>`), e.g. `git diff create-toto-app@0.1.0 create-toto-app@0.2.0 -- packages/create-toto-app/template`. Alternatively, scaffold a throwaway app with the new version (`npm create toto-app@<version> tmp-app`) and compare it with yours.
 
-## Node.js minimum is now 22.22.0
+## Upgrading from 0.x to 1.0
 
-Upgrade Node.js to at least 22.22.0 before installing this release or generating an app. React Router 8 and ESLint 10 raise the dependency toolchain requirements. Node 24 and 26 remain supported; the generated Dockerfile now uses Node 26. Existing apps keep their copied Dockerfile until you update it.
+Install `toto-stack@^1.0.0`. No Prisma migration is required.
 
-TypeScript stays on 5.x while typescript-eslint does not support TypeScript 7. No database migration is required for these dependency updates.
+**Constructor injection replaces the `Dependencies` object.**
 
-## User management is now built in
+- **Routes:** drop the `dependencies` constructor parameter and the second `super()` argument, and take the services a route uses as constructor parameters instead:
 
-`/api/users` is maintained by `toto-stack` and mounted before app routes. Existing apps should remove the `UsersRoute` import and registration from `server/routes/index.ts`, then remove the copied `server/routes/UsersRoute.ts`. No Prisma migration is needed. If you customized that route, review the changes: a copied route at the same path no longer overrides the core endpoints. Put app-specific extensions on distinct paths rather than relying on the old template route.
+  ```ts
+  // before
+  constructor(dependencies: Dependencies) { super("/todos", dependencies, {roles: [Role.ADMIN]}); }
+  // after
+  constructor(private readonly users: UserService) { super("/todos", {roles: [Role.ADMIN]}); }
+  ```
 
-## Upgrade checklist (minor versions)
+  Replace `this.dependencies.x` with the injected field. `this.authService` and `this.requirePasswordConfirmed()` are gone from `BaseRoute`; inject what you need.
+- **`routes`** is a factory: change `server/routes/index.ts` from a `RouteClass[]` array to `export const routes = (services: Services) => [new StatusRoute(), new NotificationRoute(services.notificationService)]`.
+- **`services`, `cronJobs`, `backgroundServices`, hooks** keep their shape, but receive the services object (`StackServices` plus your app services). Pass each class what it needs (`new NightlyReport(services.prisma)`).
+- **Types:** delete the `declare module "toto-stack" { interface CustomServices {...} }` augmentation; app service types are inferred from the `services` factory. `Dependencies`, `CustomServices`, `StackState` and `RouteClass` are removed; use `StackServices` and `AppServices<YourServices>`. `server.dependencies` is now `server.services`.
+- To use `toto-cli add service`, add the template's `server/services/index.ts` (`createServices()` and the `Services` type) and pass `services: createServices` to `createServer()`. Keep the marker comments in both index files; the generator inserts above them.
+
+**Admins need two-factor authentication.** After the upgrade, every owner or admin without MFA is asked to enroll an authenticator at their next sign-in, and their existing sessions and API keys stop authenticating until they do. Make sure they sign in promptly: until then, anyone with their password could enroll. Port the template's `Auth.tsx`/`TOTPSetupForm.tsx` changes (the `mfa-setup` state) to your client, or your admins can't complete that step.
+
+**Template changes worth porting:** the role picker and role labels (`client/src/lib/roles.ts`), the redesigned landing page, sign-in card and dashboard, the new logo (`client/src/assets/logo.svg`), and the `/*` root route in `AppRouter.tsx`.
+
+## Upgrade checklist
 
 1. Read the changelog entries between your version and the target. Note breaking changes, new configuration and schema changes.
-2. Bump the package: `npm install toto-stack@^<new minor>`.
+2. Bump the package: `npm install toto-stack@^<new version>`.
 3. Apply any [schema changes](#schema-changes).
 4. Run `npm run typecheck`. Changed APIs and a schema that no longer matches `StackPrismaClient` both show up as type errors.
 5. Start the app in development. If the configuration is invalid, a `ConfigError` lists every problem.
@@ -56,7 +68,7 @@ TypeScript stays on 5.x while typescript-eslint does not support TypeScript 7. N
 
 ## Schema changes
 
-0.1.0 ships one initial migration (`0_init`) for the complete schema. From then on, a minor release may change the models in `toto-stack/prisma/base.prisma`, for example by adding a column or an index. The new code expects the new schema, so the migration and the code change ship together.
+The template ships one initial migration (`0_init`) for the complete schema. A major release may change the models in `toto-stack/prisma/base.prisma`, for example by adding a column or an index. The new code expects the new schema, so the migration and the code change ship together.
 
 1. **Compare the models.** The changelog lists the schema changes. You can also diff `node_modules/toto-stack/prisma/base.prisma` of the old and new versions, for example by keeping a copy before upgrading.
 2. **Apply the changes** to the stack's models in your `prisma/schema.prisma`, keeping your own columns, relations and models.

@@ -12,21 +12,21 @@ Configure `createServer()` with explicit options or environment variables. This 
 `createServer(config)` resolves the configuration once, in this order: the config value, then the environment variable, then the default. After that the stack reads no environment variables.
 
 - An invalid configuration throws a `ConfigError` whose `issues` lists every problem at once.
-- The resolved values are available as `server.config` and `dependencies.config`.
+- The resolved values are available as `server.config` and `services.config`.
 
 | Option | Type | Default | Description |
 |---|---|---|---|
 | `prisma` | `StackPrismaClient` | required | Your generated Prisma client, including the base models. The app owns it; the stack never disconnects it. |
-| `routes` | `RouteClass[]` | `[]` | Your `BaseRoute` subclasses, mounted under `/api` after the built-in routes. A scaffolded app passes the routes of `server/routes`. |
-| `services` | `(deps) => CustomServices` | none | Factory for app services, attached to the dependencies. See [Custom services](/toto-stack/guides/services/#custom-services). |
-| `backgroundServices` | `(deps) => BackgroundService[]` | none | Started after the server listens, stopped in reverse order on shutdown. |
-| `cronJobs` | `(deps) => CronJob[]` | none | Jobs for the built-in scheduler. Validated by `createServer()`. |
+| `routes` | `(services) => BaseRoute[]` | none | Your route instances, mounted under `/api` after the built-in routes. A scaffolded app passes the factory of `server/routes`. |
+| `services` | `(stack) => TApp` | none | Builds your app services from the stack's; they are passed, with the stack's, to `routes`, jobs and hooks. See [Custom services](/toto-stack/guides/services/#custom-services). |
+| `backgroundServices` | `(services) => BackgroundService[]` | none | Started after the server listens, stopped in reverse order on shutdown. |
+| `cronJobs` | `(services) => CronJob[]` | none | Jobs for the built-in scheduler. Validated by `createServer()`. |
 | `roles` | `readonly string[]` | `[]` | App roles, added to the built-in `owner` and `admin`. Missing roles are created at boot; roles are never deleted. |
-| `hooks.configureApp` | `(app, deps) => void \| Promise<void>` | none | Runs before body parsing, session and CSRF. Use it for raw-body webhooks. Routes mounted here have **no session and no CSRF protection**. |
-| `hooks.onHttpServerCreated` | `(httpServer, deps) => void \| Promise<void>` | none | After the HTTP server is created, before it listens (attach websockets here). |
-| `hooks.onReady` | `(deps) => void \| Promise<void>` | none | After listening and starting background services. |
-| `hooks.beforeShutdown` | `(deps) => void \| Promise<void>` | none | First step of `stop()`, while requests are still served (only if `onReady` ran). Close websocket servers and other long-lived connections here, or they hold the drain open until `shutdown.timeoutMs`. |
-| `hooks.onShutdown` | `(deps) => void \| Promise<void>` | none | Last step of `stop()` (only if `onReady` ran): requests are drained and jobs and services are stopped. Release app resources here, e.g. `() => prisma.$disconnect()`. |
+| `hooks.configureApp` | `(app, services) => void \| Promise<void>` | none | Runs before body parsing, session and CSRF. Use it for raw-body webhooks. Routes mounted here have **no session and no CSRF protection**. |
+| `hooks.onHttpServerCreated` | `(httpServer, services) => void \| Promise<void>` | none | After the HTTP server is created, before it listens (attach websockets here). |
+| `hooks.onReady` | `(services) => void \| Promise<void>` | none | After listening and starting background services. |
+| `hooks.beforeShutdown` | `(services) => void \| Promise<void>` | none | First step of `stop()`, while requests are still served (only if `onReady` ran). Close websocket servers and other long-lived connections here, or they hold the drain open until `shutdown.timeoutMs`. |
+| `hooks.onShutdown` | `(services) => void \| Promise<void>` | none | Last step of `stop()` (only if `onReady` ran): requests are drained and jobs and services are stopped. Release app resources here, e.g. `() => prisma.$disconnect()`. |
 | `http.port` | `number` | `PORT`, else `3001` | `0` picks a free port. |
 | `http.host` | `string` | `HOST`, else all interfaces | Listen address. |
 | `http.trustProxy` | `boolean \| number \| string \| string[]` | `TRUST_PROXY`, else `false` | Express `trust proxy`. Set it to the number of proxies in front of the app, for example `1` behind one Traefik or nginx. |
@@ -44,7 +44,7 @@ Configure `createServer()` with explicit options or environment variables. This 
 | `session.touchInterval` | `number` (ms) | `min(5 min, idleTimeout / 2)` | Minimum time between activity writes of an unchanged session. Must be shorter than `idleTimeout`; `0` writes on every request. |
 | `session.cookieName` | `string` | `"connect.sid"` | Base cookie name. In production the cookie is `__Host-<name>`. Don't include a prefix yourself. |
 | `frontend` | `{dir: string} \| false` | `false` | Absolute path of the built SPA (the directory containing `index.html`), or `false` for API-only. |
-| `notifications.handlers` | `Record<string, NotificationHandler> \| (deps) => Record<…>` | none | Notification handlers keyed by id. |
+| `notifications.handlers` | `Record<string, NotificationHandler> \| (stack) => Record<…>` | none | Notification handlers keyed by id. |
 | `logger.patchConsole` | `boolean` | `true` | Route `console.*` through the logger while the server runs. |
 | `logger.level` | `"debug" \| "info" \| "warn" \| "error" \| "silent"` | `LOG_LEVEL`, else `debug` in development and `info` in production | Minimum level logged. |
 | `email.smtp` | `SmtpConfig \| false` | from `SMTP_*`; disabled if `SMTP_HOST` is unset | `{host, port?, secure?, user?, pass?}`. The port defaults to 465 if `secure`, else 587. `user` and `pass` must be set together. `false` disables email. |
@@ -96,7 +96,7 @@ The database variables (`MYSQL_*`, `DATABASE_URL`) belong to your app's Prisma s
 | 2 | helmet security headers and CSP | everything |
 | 3 | Origin allowlist and CORS headers; `OPTIONS` answers 204 | everything |
 | 4 | Global flood guard (1000 requests/min per IP) | everything |
-| 5 | **`hooks.configureApp(app, deps)`** | whatever you mount |
+| 5 | **`hooks.configureApp(app, services)`** | whatever you mount |
 | 6 | `/api/health` (no session) | `/api/health` |
 | 7 | Static SPA and `index.html` fallback (if `frontend` is set) | non-`/api` paths |
 | 8 | JSON and urlencoded body parsers (`http.bodyLimit`) | everything below |
@@ -182,7 +182,7 @@ The CSP applies to every response, including the SPA's `index.html`. Vite's prod
 
 **Cookie name.** The effective name differs between development and production. Nothing in the browser reads it (the cookie is HttpOnly), but upstream tools that match cookies by name must use `__Host-connect.sid` in production.
 
-**Websockets and other non-API paths.** The session middleware is mounted only on `/api`. `dependencies.sessionService.middleware()` returns the same middleware instance, which you can reuse, for example with socket.io's `io.engine.use(...)` inside `hooks.onHttpServerCreated`. Then call `dependencies.authService.authenticate(req)` to get the user. Apply your own origin and CSRF considerations to websocket handshakes.
+**Websockets and other non-API paths.** The session middleware is mounted only on `/api`. `services.sessionService.middleware()` returns the same middleware instance, which you can reuse, for example with socket.io's `io.engine.use(...)` inside `hooks.onHttpServerCreated`. Then call `services.authService.authenticate(req)` to get the user. Apply your own origin and CSRF considerations to websocket handshakes.
 
 ## Roles
 
@@ -191,7 +191,7 @@ The CSP applies to every response, including the SPA's `index.html`. Vite's prod
 - At boot, missing roles are created with an upsert, which is safe when several instances boot at once.
 - Unconfigured roles found in the database are kept. Remove a role by deleting it in the database yourself.
 
-The semantics are in the [README](/toto-stack/guides/authentication/#roles).
+The semantics are in [Authentication](/toto-stack/guides/authentication/#roles).
 
 ## Logging
 

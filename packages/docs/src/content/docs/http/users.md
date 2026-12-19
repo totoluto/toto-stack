@@ -5,7 +5,7 @@ sidebar:
   order: 4
 ---
 
-*Framework. Admin.* [Shared request rules](/toto-stack/http/overview/) apply. Always mounted, even without app routes. Only owners may grant `owner` or `admin`; admins may grant configured app roles. Creating a user follows the stack's password policy (`createUserSchema`), and `userService.createUser` turns a taken username into a 409. Password, MFA and API-key changes belong to the signed-in user's `/api/account` endpoints; this API does not expose credential resets or role updates.
+*Framework. Admin.* [Shared request rules](/toto-stack/http/overview/) apply. Always mounted, even without app routes. Only owners may grant `owner` or `admin`; admins may grant configured app roles. New owners and admins enroll MFA at their first sign-in. Creating a user follows the stack's password policy (`createUserSchema`), and `userService.createUser` turns a taken username into a 409. Password, MFA and API-key changes belong to the signed-in user's `/api/account` endpoints; this API does not expose credential resets or role updates.
 
 **Password confirmation for mutations.** Both `POST /api/users` and `DELETE /api/users/:id` require `currentPassword`: the authenticated actor's existing password, not the new or target user's password. It must be a string of 1–256 characters. This applies to both cookie sessions and Bearer API keys; a key alone never authorizes a mutation. A missing or invalid field gives **400 `VALIDATION_FAILED`**; a wrong actor password gives **403 `PASSWORD_CONFIRMATION_FAILED`**.
 
@@ -13,7 +13,7 @@ Every password-confirmation attempt counts, successful or not, against the [shar
 
 ### `GET /api/users`
 
-200 `data: {users: [{id, username, otpEnabled, createdAt, roles}]}`.
+200 `data: {users: [{id, username, otpEnabled, createdAt, roles}], roles}`. `roles` lists every configured role name (built-in and app-defined), for example to offer them when creating a user.
 
 ### `POST /api/users`
 

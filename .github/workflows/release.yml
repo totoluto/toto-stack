@@ -6,7 +6,7 @@ name: Release
 #     with npm trusted publishing (OIDC, no npm token) and provenance.
 #
 # Publishing is OFF until a maintainer finishes the one-time setup in
-# .github/RELEASING.md and sets the repository variable NPM_PUBLISH_ENABLED=true.
+# https://totoluto.github.io/toto-stack/maintain/contributing/#releases and sets the repository variable NPM_PUBLISH_ENABLED=true.
 # The publish job also runs in the `npm` environment, which can require
 # reviewer approval.
 
@@ -55,7 +55,7 @@ jobs:
 
       - name: Report a skipped publish
         if: steps.select-mode.outputs.mode == 'publish' && vars.NPM_PUBLISH_ENABLED != 'true'
-        run: echo "::notice title=Publishing disabled::Unpublished versions found, but the repository variable NPM_PUBLISH_ENABLED is not 'true'. Nothing was published (see .github/RELEASING.md)."
+        run: echo "::notice title=Publishing disabled::Unpublished versions found, but the repository variable NPM_PUBLISH_ENABLED is not 'true'. Nothing was published (see https://totoluto.github.io/toto-stack/maintain/contributing/#releases)."
 
   version:
     name: Open the Version Packages PR

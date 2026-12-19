@@ -7,7 +7,7 @@ sidebar:
 
 This page describes what `toto-stack` protects against, which assumptions it relies on, and where its limits are. It reflects the code in [`packages/stack/src`](https://github.com/totoluto/toto-stack/blob/master/packages/stack/src); if the two disagree, the code wins, so please report the discrepancy.
 
-To report a vulnerability, see [SECURITY.md](https://github.com/totoluto/toto-stack/blob/master/SECURITY.md).
+To report a vulnerability, see [Reporting a vulnerability](#reporting-a-vulnerability).
 
 ## Threat model
 
@@ -230,7 +230,8 @@ State-changing requests (`POST`, `PUT`, `PATCH`, `DELETE`) under `/api` need an 
 - **Replay protection.** The accepted step is stored per user (`otpLastUsedStep`) with a conditional update. A code, or an older one, can't be used twice, even by two concurrent requests or on two instances.
 - **Enrollment.** The QR code carries an `otpauth://` URI with the issuer (`TOTP_ISSUER`, default: the host of the first allowed origin).
 - **Changes.** Enabling MFA requires the password and a valid code. Disabling it requires both again. Either change signs out the user's other sessions.
-- **Who has MFA.** It is mandatory for the owner (part of setup) and optional for other users. There is no policy to require it for a role yet.
+- **Who has MFA.** It is mandatory for owners and admins (`requiresMfa` in `toto-stack/shared`) and optional for other users. An owner or admin without MFA gets `mfa-setup` after the password step and is signed in only after enrolling through `POST /api/auth/login/enroll`; until then, their sessions and API keys don't authenticate, also when a user is promoted outside the API. They can't turn MFA off (`403 MFA_REQUIRED`).
+- **Enrollment at first sign-in is password-gated.** Whoever knows the password of an owner or admin who hasn't enrolled yet can enroll their own authenticator. Give new admins a strong initial password over a trusted channel and have them sign in promptly.
 
 **Encryption at rest (optional).** With `OTP_ENCRYPTION_KEY` (32 random bytes, hex or base64), TOTP secrets are stored as `enc:v1:<iv>.<tag>.<ciphertext>`, using AES-256-GCM with a random 96-bit IV, a 128-bit tag and associated data.
 - Plaintext secrets stored before a key was set keep working and are encrypted on their next successful use.
@@ -361,3 +362,27 @@ The stack uses only established primitives and libraries. It contains no custom 
 - **Compression** is left to the reverse proxy.
 - **Docker socket.** The template's Traefik container mounts the Docker socket read-only, which is effectively root on the host ([Deployment](/toto-stack/operate/deployment/#the-docker-socket)).
 - **Databases:** only MySQL and MariaDB are tested.
+
+## Reporting a vulnerability
+
+**Don't open a public issue, discussion or pull request for a vulnerability.** Report it privately through [GitHub security advisories](https://github.com/totoluto/toto-stack/security/advisories/new), with:
+- the affected package(s) and version(s);
+- a description of the issue and its impact;
+- steps to reproduce, or a proof of concept (a minimal app or request sequence is ideal);
+- any suggested fix or mitigation, and whether and how you want to be credited.
+
+Test only against your own installations.
+
+**Supported versions.** Only the latest major release line receives security fixes. `toto-stack` and `create-toto-app` share version numbers, and the policy applies to both.
+
+| Step | Target |
+|---|---|
+| Acknowledgement | within 3 business days |
+| Initial assessment (confirmed or not, severity) | within 10 business days |
+| Fix for critical and high severity | within 30 days of confirmation |
+| Fix for medium and low severity | in a following release, typically within 90 days |
+
+These are best-effort targets. We fix issues privately in a GitHub security advisory, release patched versions, then publish the advisory (with a CVE where applicable), crediting you unless you prefer otherwise. Please keep details confidential until then, or for 90 days after your report, whichever comes first.
+
+**In scope:** the `toto-stack` package (server, client and shared entries), the `create-toto-app` CLI and the app template it generates. **Out of scope:** your own application code, deployment choices this page warns against (plain HTTP in production, `TRUST_PROXY=true`, an exposed database), and third-party vulnerabilities that don't affect toto-stack (report those upstream).
+

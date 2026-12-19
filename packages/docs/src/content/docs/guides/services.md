@@ -5,54 +5,58 @@ sidebar:
   order: 3
 ---
 
-Use the `services` factory to attach application services to the per-server dependency container. Keep domain logic there rather than duplicating it across routes and jobs. This page also covers the notification, email, and logging services available out of the box.
+Services, routes and jobs get what they need through their constructor (constructor injection). `createServer()` is the one place that wires them: the `services` factory receives the stack's services and returns your own; `routes`, `cronJobs`, `backgroundServices` and the hooks then receive both, fully typed. Keep domain logic in services rather than duplicating it across routes and jobs. This page also covers the notification, email, and logging services available out of the box.
 
 ## Custom services
 
-The `services` factory returns your app services. They are attached to the dependencies object every route, hook and job receives. To type them, augment `CustomServices` **in a module file**, that is, a `.ts` file with at least one top-level `import` or `export`. In a file without one, `declare module "toto-stack"` declares a new ambient module that replaces the package's types instead of extending them.
+Generate a service with `npx toto-cli add service AuditLog`: it writes `server/services/AuditLogService.ts` and registers it in `createServices()` (`server/services/index.ts`). Written by hand, a service is a plain class:
 
 ```ts
-// src/services.ts
-import {Logger, type Dependencies} from "toto-stack";
+// server/services/AuditLogService.ts
+import {Logger, type ResolvedStackConfig} from "toto-stack";
 
-export class AuditLog {
+export class AuditLogService {
     private readonly log = new Logger("Audit");
 
-    constructor(private readonly deps: Dependencies) {}
+    constructor(private readonly config: ResolvedStackConfig) {}
 
     record(userId: number, action: string): void {
-        this.log.info(action, {userId, production: !this.deps.config.isDev});
-    }
-}
-
-declare module "toto-stack" {
-    interface CustomServices {
-        auditLog: AuditLog;
+        this.log.info(action, {userId, production: !this.config.isDev});
     }
 }
 ```
 
 ```ts
-// src/server.ts
-import {createServer} from "toto-stack";
-import {prisma} from "./prisma.js";
-import {AuditLog} from "./services.js";
+// server/services/index.ts
+import type {AppServices, StackServices} from "toto-stack";
+import {AuditLogService} from "./AuditLogService";
 
-const server = createServer({
-    prisma,
-    services: deps => ({auditLog: new AuditLog(deps)}),
-    hooks: {
-        onReady: deps => deps.auditLog.record(0, "server started"),
-    },
-});
+export function createServices(stack: StackServices) {
+    return {
+        auditLogService: new AuditLogService(stack.config),
+    };
+}
 
-await server.start();
+/** What routes, jobs and hooks receive: the stack's services and the app's. */
+export type Services = AppServices<ReturnType<typeof createServices>>;
 ```
 
-- In routes, the services are available as `this.dependencies.auditLog`, fully typed.
-- The file holding the augmentation must be part of your TypeScript program (imported, or covered by `include`).
-- A service name that clashes with a built-in dependency throws at construction.
-- The built-in dependencies are `config`, `state`, `prisma`, `sessionStore`, `sessionService`, `notificationService`, `emailService`, `userService`, `mfaService`, `authRateLimiter`, `authService`, `setupService` and `requestSecurity`.
+```ts
+// server/index.ts (excerpt)
+const server = createServer({
+    prisma,
+    services: createServices,
+    routes,                      // (services: Services) => [new AuditRoute(services.auditLogService), ...]
+    hooks: {
+        onReady: services => services.auditLogService.record(0, "server started"),
+    },
+});
+```
+
+- Pass each class only the services it uses. Tests then construct it directly with fakes: `new AuditRoute(fakeAuditLog)`.
+- App service types are inferred from the factory; no module augmentation is needed.
+- A service name that clashes with a stack service throws at construction.
+- The stack's services (`StackServices`) are `config`, `prisma`, `sessionStore`, `sessionService`, `notificationService`, `emailService`, `userService`, `mfaService`, `authRateLimiter`, `authService`, `setupService` and `requestSecurity`.
 
 ## Notifications
 
@@ -65,9 +69,9 @@ import {prisma} from "./prisma.js";
 createServer({
     prisma,
     notifications: {
-        handlers: deps => ({
+        handlers: stack => ({
             webhook: new GenericWebhookHandler("https://hooks.example.com/notify"),
-            email: new EmailHandler(deps.emailService, ["ops@example.com"]),
+            email: new EmailHandler(stack.emailService, ["ops@example.com"]),
         }),
     },
 });
@@ -82,7 +86,7 @@ Replace these example destinations with your own, configure SMTP before using th
 - Text is escaped for each target's markup.
 - A custom handler is any object with `send(payload): Promise<void>` that rejects when delivery fails.
 
-**From server code:** `await deps.notificationService.sendToAll(payload)` or `.sendToHandlers(["ops"], payload)`.
+**From server code:** inject `NotificationService` (`services.notificationService`) and call `await notificationService.sendToAll(payload)` or `.sendToHandlers(["ops"], payload)`.
 - Handlers run in parallel and never throw for delivery failures.
 - The result is `{results: [{handler, ok, error?}], delivered, failed}`.
 - Failures are logged. Keep `error` server-side: it can contain remote response text.
@@ -102,11 +106,11 @@ Remote error text is never returned to the client. Details are in the [API refer
 Email is enabled when `email.smtp` is configured or `SMTP_HOST` is set; `SMTP_FROM` is then required.
 
 ```ts
-import type {Dependencies} from "toto-stack";
+import type {EmailService} from "toto-stack";
 
-export async function sendWelcome(deps: Dependencies, to: string): Promise<void> {
-    if (!deps.emailService.isConfigured) return;
-    await deps.emailService.send({to, subject: "Welcome", text: "Your account is ready."});
+export async function sendWelcome(emailService: EmailService, to: string): Promise<void> {
+    if (!emailService.isConfigured) return;
+    await emailService.send({to, subject: "Welcome", text: "Your account is ready."});
 }
 ```
 

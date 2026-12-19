@@ -203,7 +203,7 @@ UPDATE `User` SET otpEnabled = 0, otpSecret = NULL, otpLastUsedStep = NULL WHERE
 DELETE FROM `Session` WHERE userId = (SELECT id FROM `User` WHERE username = 'alice');
 ```
 
-For the owner account, re-enable MFA right after signing in.
+Owners and admins are asked to enroll a new authenticator at that sign-in; other users can re-enable MFA under Settings.
 
 ## Docker
 
@@ -218,13 +218,9 @@ For the owner account, re-enable MFA right after signing in.
 
 ## TypeScript
 
-### `Property 'myService' does not exist on type 'Dependencies'`
+### `Property 'myService' does not exist on type 'AppServices<…>'`
 
-The `declare module "toto-stack" { interface CustomServices {...} }` augmentation is either:
-- in a file without any top-level `import` or `export` (it then declares a separate ambient module), or
-- in a file your `tsconfig.json` doesn't include.
-
-Put it in a module file next to the service class ([example](/toto-stack/guides/services/#custom-services)).
+App services are typed by the return value of the `services` factory. Return the service there (`services: stack => ({myService: new MyService(stack.prisma)})`). A factory kept in another file must type its parameter as `AppServices<YourServices>`, not just `StackServices`; the template's `Services` type in `server/services/index.ts` does that ([example](/toto-stack/guides/services/#custom-services)).
 
 ### Body schema type errors in `this.post(path, schema, …)`
 
