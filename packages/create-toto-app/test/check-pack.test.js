@@ -5,7 +5,7 @@ import {cpSync, mkdirSync, mkdtempSync, rmSync, writeFileSync} from "node:fs";
 import {tmpdir} from "node:os";
 import path from "node:path";
 import {fileURLToPath} from "node:url";
-import {resolveNpm} from "../scripts/check-pack.mjs";
+import {packedFiles, resolveNpm} from "../scripts/check-pack.mjs";
 
 const PACKAGE_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const SCRIPT = path.join(PACKAGE_DIR, "scripts", "check-pack.mjs");
@@ -17,6 +17,15 @@ function touch(file) {
     writeFileSync(file, "");
     return file;
 }
+
+describe("packedFiles", () => {
+    it("reads npm 11 (array) and npm 12 (keyed by name) output", () => {
+        const result = {name: "create-toto-app", files: [{path: "index.js"}]};
+        assert.deepEqual(packedFiles(JSON.stringify([result])), ["index.js"]);
+        assert.deepEqual(packedFiles(JSON.stringify({"create-toto-app": result})), ["index.js"]);
+        assert.equal(packedFiles("{}"), undefined);
+    });
+});
 
 describe("resolveNpm", () => {
     it("uses npm_execpath only when it is npm", () => {
@@ -78,12 +87,10 @@ describe("package.json files", () => {
         ];
         for (const file of planted) touch(path.join(pkg, file));
 
-        // Under `npm test -w create-toto-app`, the inherited monorepo prefix/workspace config would key the JSON by workspace name.
-        const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => !/^npm_config_(local_prefix|workspace)/.test(key)));
         const result = spawnSync(process.platform === "win32" ? "npm.cmd" : "npm", ["pack", "--dry-run", "--json", "--ignore-scripts"],
-            {cwd: pkg, encoding: "utf8", shell: process.platform === "win32", env});
+            {cwd: pkg, encoding: "utf8", shell: process.platform === "win32"});
         assert.equal(result.status, 0, result.stderr);
-        const files = JSON.parse(result.stdout)[0].files.map((file) => file.path.split(path.sep).join("/"));
+        const files = packedFiles(result.stdout);
 
         assert.deepEqual(planted.filter((file) => files.includes(file)), []);
         for (const required of ["index.js", "template/package.json", "template/sample.env", "template/gitignore", "template/server/index.ts"]) {
