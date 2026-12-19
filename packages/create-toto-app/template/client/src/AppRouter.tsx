@@ -89,7 +89,7 @@ export default function AppRouter() {
         <BrowserRouter>
             <Routes>
                 {/* Public routes */}
-                <Route path="/" element={<PublicLayout />} />
+                <Route path="/*" element={<PublicLayout />} />
 
                 {/* Auth flow */}
                 <Route path="/login" element={<AuthGate />} />
