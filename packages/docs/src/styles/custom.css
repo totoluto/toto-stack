@@ -1,6 +1,6 @@
 :root {
   color-scheme: dark;
-  --sl-color-accent-low: #1a1d52;
+  --sl-color-accent-low: #1c2150;
   --sl-color-accent: #87a2ff;
   --sl-color-accent-high: #d6dfff;
   --sl-color-white: #e0e0e0;
@@ -19,8 +19,10 @@
   --sl-font: -apple-system, BlinkMacSystemFont, 'Segoe UI', system-ui, sans-serif;
   --sl-content-width: 52rem;
   --sl-sidebar-width: 19rem;
-  --docs-panel: #181818;
+  --docs-panel: #141414;
   --docs-focus: #87a2ff;
+  --docs-inline-code-bg: rgb(135 162 255 / 10%);
+  --docs-inline-code: #c9d4ff;
 }
 
 :root[data-theme='light'] {
@@ -41,8 +43,10 @@
   --sl-color-bg-sidebar: #fafafd;
   --sl-color-hairline-light: rgb(24 24 24 / 12%);
   --sl-color-hairline-shade: rgb(24 24 24 / 6%);
-  --docs-panel: #fafafd;
+  --docs-panel: #f6f7fb;
   --docs-focus: #3f51b5;
+  --docs-inline-code-bg: rgb(63 81 181 / 8%);
+  --docs-inline-code: #26377e;
 }
 
 body { -webkit-font-smoothing: antialiased; }
@@ -65,14 +69,52 @@ h1, h2, h3, h4 { letter-spacing: -0.025em; }
 .sl-markdown-content { line-height: 1.75; }
 .sl-markdown-content :is(h2, h3) { scroll-margin-top: 6rem; }
 .sl-markdown-content a:not(.sl-link-button) { text-underline-offset: 0.2em; }
-.sl-markdown-content :is(th, td) { padding: 0.85rem 1rem; }
-.sl-markdown-content th { background: var(--docs-panel); }
-.sl-markdown-content :not(pre) > code { border-radius: 0.3rem; }
+.sl-markdown-content :not(pre) > code {
+  padding: 0.1em 0.4em;
+  border: 0;
+  border-radius: 0.3rem;
+  background: var(--docs-inline-code-bg);
+  color: var(--docs-inline-code);
+  font-size: 0.85em;
+  -webkit-box-decoration-break: clone;
+  box-decoration-break: clone;
+}
 .expressive-code { margin-block: 1.5rem; }
-.expressive-code .frame { border-radius: 0.75rem; }
+
+/* Tables: fill the column and wrap long cells instead of overflowing it; phones scroll horizontally. */
+.sl-markdown-content table {
+  width: 100%;
+  border: 1px solid var(--sl-color-hairline-light);
+  border-radius: 0.75rem;
+  border-collapse: separate;
+  border-spacing: 0;
+  font-size: 0.9rem;
+  line-height: 1.6;
+}
+/* Wide screens fill the column; narrower ones keep Starlight's scrolling block so wide tables never overflow. */
+@media (min-width: 80rem) { .sl-markdown-content table { display: table; } }
+.sl-markdown-content :is(th, td) { padding: 0.6rem 0.75rem; border: 0; border-top: 1px solid var(--sl-color-hairline-light); vertical-align: top; }
+.sl-markdown-content thead th:first-child { border-top-left-radius: 0.75rem; }
+.sl-markdown-content thead th:last-child { border-top-right-radius: 0.75rem; }
+.sl-markdown-content thead th { border-top: 0; background: var(--docs-panel); color: var(--sl-color-white); font-size: 0.8125rem; font-weight: 650; text-align: start; }
+.sl-markdown-content td code { white-space: normal; overflow-wrap: normal; word-break: normal; font-size: 0.8em; }
+/* Phones scroll wide tables; keep prose columns readable instead of squeezing them. */
+@media (max-width: 80rem) { .sl-markdown-content td:last-child:not(:first-child) { min-width: 15rem; } }
+.expressive-code .copy button { width: 2rem; height: 2rem; }
+
+/* Current sidebar page: tinted, not a solid light pill. */
+.sidebar-content a[aria-current='page'],
+.sidebar-content a[aria-current='page']:hover,
+.sidebar-content a[aria-current='page']:focus {
+  background: var(--sl-color-accent-low);
+  color: var(--sl-color-accent-high);
+  font-weight: 600;
+}
+:root[data-theme='light'] .sidebar-content a[aria-current='page'] { color: var(--sl-color-accent); }
 
 .hero { padding-block: clamp(3rem, 8vw, 6rem); }
-.hero h1 { max-width: 14ch; font-weight: 750; letter-spacing: -0.055em; line-height: 1.08; }
+.hero > img, .hero > .hero-html { width: min(13rem, 40vw); }
+.hero h1 { max-width: 16ch; font-weight: 750; letter-spacing: -0.055em; line-height: 1.08; }
 .hero .tagline { max-width: 42rem; color: var(--sl-color-gray-2); line-height: 1.7; }
 .sl-link-button { border-radius: 0.75rem; font-weight: 600; transition: background-color 160ms ease, transform 160ms ease; }
 .sl-link-button.primary { background: #3f51b5; border-color: #3f51b5; color: #fff; }
