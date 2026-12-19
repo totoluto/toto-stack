@@ -1,5 +1,5 @@
 import {BaseRoute} from "@server/routes/BaseRoute";
-import {Dependencies} from "@server/libs/Dependencies";
+import type {StackPrismaClient} from "@server/libs/prisma/StackPrismaClient";
 
 /**
  * Unauthenticated health endpoint for load balancers / uptime monitors.
@@ -8,8 +8,8 @@ import {Dependencies} from "@server/libs/Dependencies";
  * uptimeSeconds, db: "ok" | "down"}` is what health checkers expect.
  */
 export class HealthRoute extends BaseRoute {
-    constructor(dependencies: Dependencies) {
-        super("/health", dependencies, {auth: false});
+    constructor(private readonly prisma: StackPrismaClient) {
+        super("/health", {auth: false});
     }
 
     protected registerRoutes(): void {
@@ -21,7 +21,7 @@ export class HealthRoute extends BaseRoute {
             };
 
             try {
-                await this.dependencies.prisma.$queryRaw`SELECT 1`;
+                await this.prisma.$queryRaw`SELECT 1`;
             } catch {
                 health.status = "degraded";
                 health.db = "down";

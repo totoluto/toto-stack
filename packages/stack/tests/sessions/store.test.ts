@@ -1,6 +1,6 @@
 import {beforeEach, describe, expect, it} from "vitest";
 import type {SessionData} from "express-session";
-import {BaseRoute, type Dependencies} from "toto-stack";
+import {BaseRoute} from "toto-stack";
 import {SessionStore, parseSessionData} from "@server/libs/SessionStore";
 import {advanceClock, agentFor, csrf, postJson} from "../helpers";
 import {countedServer, DAY, fakePrisma, HOUR, MINUTE, resetFakeDb, sessionIdOf, sessionRows, setCookies, sleep, withLoggedInUser} from "./support";
@@ -189,8 +189,8 @@ describe("in-flight requests and revocation (H6)", () => {
     let entered: () => void = () => undefined;
 
     class SlowRoute extends BaseRoute {
-        constructor(dependencies: Dependencies) {
-            super("/slow", dependencies);
+        constructor() {
+            super("/slow");
         }
 
         protected registerRoutes(): void {
@@ -204,7 +204,7 @@ describe("in-flight requests and revocation (H6)", () => {
     }
 
     it.each([["modifies (save)", "?modify=1"], ["only reads (touch)", ""]])("a request that %s cannot resurrect a revoked session", async (_label, query) => {
-        const {app} = await countedServer({routes: [SlowRoute], session: {touchInterval: 0}});
+        const {app} = await countedServer({routes: () => [new SlowRoute()], session: {touchInterval: 0}});
         const {owner, user} = await withLoggedInUser(app);
         const login = await postJson(agentFor(app), "/api/auth/login", {username: "user", password: "user-password-123"});
         const sid = sessionIdOf(setCookies(login).find(cookie => cookie.startsWith("connect.sid="))!);

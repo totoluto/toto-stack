@@ -107,7 +107,7 @@ describe("database calls per request (H8)", () => {
 
     it("falls back to a narrow user query when the session was not loaded in this request", async () => {
         const {server} = await countedServer();
-        const store = server.dependencies.sessionStore;
+        const store = server.services.sessionStore;
         // A session object the store didn't load: no joined user
         expect(store.loadedUser({cookie: {originalMaxAge: null}} as never)).toBeUndefined();
     });

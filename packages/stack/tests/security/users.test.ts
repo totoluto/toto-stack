@@ -17,8 +17,8 @@ describe("user management password confirmation", () => {
         prisma = createFakePrisma();
         server = createServer({prisma, roles: ["editor"], http: {trustProxy: 1}, logger: {patchConsole: false}, security: {setupToken: "test-setup-token-0123456789"}});
         app = await server.createApp();
-        const owner = await server.dependencies.userService.createUser("owner", ACTOR_PASSWORD, ["owner"]);
-        key = await server.dependencies.userService.issueApiKey(owner.id);
+        const owner = await server.services.userService.createUser("owner", ACTOR_PASSWORD, ["owner"]);
+        key = await server.services.userService.issueApiKey(owner.id);
     });
     afterEach(async () => {
         vi.restoreAllMocks();
@@ -38,16 +38,16 @@ describe("user management password confirmation", () => {
         {body: {currentPassword: ""}, status: 400, code: "VALIDATION_FAILED"},
         {body: {currentPassword: NEW_PASSWORD}, status: 403, code: "PASSWORD_CONFIRMATION_FAILED"},
     ])("rejects deletion with invalid actor confirmation ($code)", async ({body, status, code}) => {
-        const member = await server.dependencies.userService.createUser("member", NEW_PASSWORD);
+        const member = await server.services.userService.createUser("member", NEW_PASSWORD);
         const rejected = await request(app).delete(`/api/users/${member.id}`).set("Authorization", `Bearer ${key}`).send(body);
         expect(rejected.status).toBe(status);
         expect(rejected.body.code).toBe(code);
-        expect(await server.dependencies.userService.getSessionUser(member.id)).not.toBeNull();
+        expect(await server.services.userService.getSessionUser(member.id)).not.toBeNull();
 
         const accepted = await request(app).delete(`/api/users/${member.id}`).set("Authorization", `Bearer ${key}`)
             .send({currentPassword: ACTOR_PASSWORD});
         expect(accepted.status).toBe(200);
-        expect(await server.dependencies.userService.getSessionUser(member.id)).toBeNull();
+        expect(await server.services.userService.getSessionUser(member.id)).toBeNull();
     });
 
     it("throttles duplicate creation before either password hash", async () => {
@@ -55,8 +55,8 @@ describe("user management password confirmation", () => {
             .send({username: "owner", password: NEW_PASSWORD, currentPassword: ACTOR_PASSWORD});
         for (let i = 0; i < 5; i++) expect((await create()).status).toBe(409);
 
-        const verify = vi.spyOn(server.dependencies.userService, "verifyPassword");
-        const write = vi.spyOn(server.dependencies.userService, "createUser");
+        const verify = vi.spyOn(server.services.userService, "verifyPassword");
+        const write = vi.spyOn(server.services.userService, "createUser");
         const blocked = await create();
         expect(blocked.status).toBe(429);
         expect(blocked.body.code).toBe("RATE_LIMITED");
@@ -76,8 +76,8 @@ describe("user management password confirmation", () => {
         const accepted = await request(app).post("/api/users").set("Authorization", `Bearer ${key}`)
             .send({username: "member", password: NEW_PASSWORD, currentPassword: ACTOR_PASSWORD, roles: ["editor"]});
         expect(accepted.status).toBe(201);
-        const member = await server.dependencies.userService.getByUsername("member");
-        expect(await server.dependencies.userService.verifyPassword(member!, NEW_PASSWORD)).toBe(true);
+        const member = await server.services.userService.getByUsername("member");
+        expect(await server.services.userService.verifyPassword(member!, NEW_PASSWORD)).toBe(true);
     });
 
     it("requires actor confirmation for cookie-authenticated mutations too", async () => {
@@ -105,8 +105,8 @@ describe("user management password confirmation", () => {
             const failed = await request(app).post("/api/account/api-key").set("Authorization", `Bearer ${key}`).send({password: NEW_PASSWORD});
             expect(failed.status).toBe(403);
         }
-        const member = await server.dependencies.userService.createUser("member", NEW_PASSWORD);
-        const verify = vi.spyOn(server.dependencies.userService, "verifyPassword");
+        const member = await server.services.userService.createUser("member", NEW_PASSWORD);
+        const verify = vi.spyOn(server.services.userService, "verifyPassword");
         const create = await request(app).post("/api/users").set("Authorization", `Bearer ${key}`)
             .send({username: "new-member", password: NEW_PASSWORD, currentPassword: ACTOR_PASSWORD});
         expect(create.status).toBe(429);
@@ -119,7 +119,7 @@ describe("user management password confirmation", () => {
     });
 
     it("rate-limits repeated deletion confirmations and cannot evade the budget through account endpoints", async () => {
-        const member = await server.dependencies.userService.createUser("member", NEW_PASSWORD);
+        const member = await server.services.userService.createUser("member", NEW_PASSWORD);
         for (let i = 0; i < 10; i++) {
             const failed = await request(app).delete(`/api/users/${member.id}`).set("Authorization", `Bearer ${key}`).send({currentPassword: NEW_PASSWORD});
             expect(failed.status).toBe(403);
@@ -128,7 +128,7 @@ describe("user management password confirmation", () => {
         expect(deleted.status).toBe(429);
         const account = await request(app).post("/api/account/api-key").set("Authorization", `Bearer ${key}`).send({password: ACTOR_PASSWORD});
         expect(account.status).toBe(429);
-        expect(await server.dependencies.userService.getSessionUser(member.id)).not.toBeNull();
+        expect(await server.services.userService.getSessionUser(member.id)).not.toBeNull();
     });
 
     it("counts failed confirmations against the creation limit across IPs and key rotations", async () => {
@@ -137,8 +137,8 @@ describe("user management password confirmation", () => {
                 .send({username: `member-${i}`, password: NEW_PASSWORD, currentPassword: NEW_PASSWORD});
             expect(failed.status).toBe(403);
         }
-        const owner = await server.dependencies.userService.getByUsername("owner");
-        key = await server.dependencies.userService.issueApiKey(owner!.id);
+        const owner = await server.services.userService.getByUsername("owner");
+        key = await server.services.userService.issueApiKey(owner!.id);
         const blocked = await request(app).post("/api/users").set("Authorization", `Bearer ${key}`).set("X-Forwarded-For", "192.0.2.99")
             .send({username: "member", password: NEW_PASSWORD, currentPassword: ACTOR_PASSWORD});
         expect(blocked.status).toBe(429);
@@ -152,15 +152,15 @@ describe("user management password confirmation", () => {
 
     it("limits creation by IP even when different actors stay within their individual budgets", async () => {
         for (let actor = 0; actor < 4; actor++) {
-            const owner = await server.dependencies.userService.createUser(`owner-${actor}`, ACTOR_PASSWORD, ["owner"]);
-            const actorKey = await server.dependencies.userService.issueApiKey(owner.id);
+            const owner = await server.services.userService.createUser(`owner-${actor}`, ACTOR_PASSWORD, ["owner"]);
+            const actorKey = await server.services.userService.issueApiKey(owner.id);
             for (let attempt = 0; attempt < 5; attempt++) {
                 const duplicate = await request(app).post("/api/users").set("Authorization", `Bearer ${actorKey}`)
                     .send({username: "owner", password: NEW_PASSWORD, currentPassword: ACTOR_PASSWORD});
                 expect(duplicate.status).toBe(409);
             }
         }
-        const verify = vi.spyOn(server.dependencies.userService, "verifyPassword");
+        const verify = vi.spyOn(server.services.userService, "verifyPassword");
         const blocked = await request(app).post("/api/users").set("Authorization", `Bearer ${key}`)
             .send({username: "member", password: NEW_PASSWORD, currentPassword: ACTOR_PASSWORD});
         expect(blocked.status).toBe(429);
@@ -185,7 +185,7 @@ describe("user management password confirmation", () => {
     });
 
     it("reserves the creation budget before concurrent requests start hashing", async () => {
-        const create = vi.spyOn(server.dependencies.userService, "createUser");
+        const create = vi.spyOn(server.services.userService, "createUser");
         const statuses = await Promise.all(Array.from({length: 6}, async () => {
             const response = await request(app).post("/api/users").set("Authorization", `Bearer ${key}`)
                 .send({username: "owner", password: NEW_PASSWORD, currentPassword: ACTOR_PASSWORD});

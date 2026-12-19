@@ -4,11 +4,15 @@ import {ErrorCode} from "@shared/errorCodes";
 import {respond} from "@server/libs/utils/helpers";
 import {UserAuthState, UserStatusType} from "@shared/types/user";
 import {AuthService} from "@server/libs/security/AuthService";
-import {Dependencies} from "@server/libs/Dependencies";
+import type {SetupService} from "@server/libs/security/SetupService";
+import type {AuthRateLimiter} from "@server/libs/security/AuthRateLimiter";
+import type MfaService from "@server/libs/security/MfaService";
+import type {UserService} from "@server/libs/services/UserService";
+import type {SessionService} from "@server/libs/security/SessionService";
 import {otpTokenSchema, setupStartSchema} from "@server/libs/security/validation";
 import {rateLimitClientKey} from "@server/libs/security/clientIp";
 import {checkRateLimit, rejectBearer} from "@server/libs/security/routeGuards";
-import {LoginDeviceTrust} from "@server/libs/security/LoginDeviceTrust";
+import type {LoginDeviceTrust} from "@server/libs/security/LoginDeviceTrust";
 
 /**
  * First-run owner setup: POST /start {username, password, setupToken}
@@ -20,14 +24,19 @@ import {LoginDeviceTrust} from "@server/libs/security/LoginDeviceTrust";
  * is regenerated on start and on completion, which deletes it.
  */
 export class SetupRoute extends BaseRoute {
-
-    constructor(dependencies: Dependencies) {
-        super("/auth/setup", dependencies, {auth: false});
+    constructor(
+        private readonly setupService: SetupService,
+        private readonly authRateLimiter: AuthRateLimiter,
+        private readonly mfaService: MfaService,
+        private readonly userService: UserService,
+        private readonly sessionService: SessionService,
+        private readonly devices: LoginDeviceTrust,
+    ) {
+        super("/auth/setup", {auth: false});
     }
 
     protected registerRoutes(): void {
-        const {setupService, authRateLimiter, mfaService, userService, sessionService} = this.dependencies;
-        const devices = new LoginDeviceTrust(this.dependencies.config);
+        const {setupService, authRateLimiter, mfaService, userService, sessionService, devices} = this;
 
         this.post("/start", setupStartSchema, async (req, res, {username, password, setupToken}) => {
             rejectBearer(req);

@@ -1,9 +1,12 @@
+import type {Request, Response} from "express";
 import {BaseRoute} from "@server/routes/BaseRoute";
 import {sendError} from "@server/libs/ErrorHandler";
 import {ErrorCode} from "@shared/errorCodes";
 import {respond} from "@server/libs/utils/helpers";
-import {Dependencies} from "@server/libs/Dependencies";
 import {AuthService} from "@server/libs/security/AuthService";
+import type {AuthRateLimiter} from "@server/libs/security/AuthRateLimiter";
+import type MfaService from "@server/libs/security/MfaService";
+import type {UserService} from "@server/libs/services/UserService";
 import {
     changePasswordSchema,
     mfaDisableSchema,
@@ -12,7 +15,7 @@ import {
     revokeSessionSchema
 } from "@server/libs/security/validation";
 import {rateLimitClientKey} from "@server/libs/security/clientIp";
-import {checkRateLimit, rejectBearer} from "@server/libs/security/routeGuards";
+import {checkRateLimit, rejectBearer, requirePasswordConfirmed} from "@server/libs/security/routeGuards";
 
 /**
  * The signed-in user's own credentials. Every sensitive change requires the
@@ -21,12 +24,19 @@ import {checkRateLimit, rejectBearer} from "@server/libs/security/routeGuards";
  * sessions.
  */
 export class AccountRoute extends BaseRoute {
-    constructor(dependencies: Dependencies) {
-        super("/account", dependencies);
+    constructor(
+        private readonly authService: AuthService,
+        private readonly userService: UserService,
+        private readonly mfaService: MfaService,
+        private readonly authRateLimiter: AuthRateLimiter,
+    ) {
+        super("/account");
     }
 
     protected registerRoutes(): void {
-        const {userService, mfaService, authRateLimiter} = this.dependencies;
+        const {userService, mfaService, authRateLimiter} = this;
+        const confirmPassword = (req: Request, res: Response, password: string) =>
+            requirePasswordConfirmed(req, res, password, {userService, authRateLimiter});
 
         this.get("/", async (req, res) => {
             rejectBearer(req);
@@ -36,7 +46,7 @@ export class AccountRoute extends BaseRoute {
 
         // Changing the password also revokes the API key and every other session.
         this.post("/password", changePasswordSchema, async (req, res, {currentPassword, newPassword}) => {
-            const user = await this.requirePasswordConfirmed(req, res, currentPassword);
+            const user = await confirmPassword(req, res, currentPassword);
             if (!user) return;
 
             await userService.updatePassword(user.id, newPassword);
@@ -47,7 +57,7 @@ export class AccountRoute extends BaseRoute {
 
         // Issues a new API key (replacing the previous one). The plaintext is only in this response.
         this.post("/api-key", passwordConfirmSchema, async (req, res, {password}) => {
-            const user = await this.requirePasswordConfirmed(req, res, password);
+            const user = await confirmPassword(req, res, password);
             if (!user) return;
 
             const apiKey = await userService.issueApiKey(user.id);
@@ -62,7 +72,7 @@ export class AccountRoute extends BaseRoute {
         // Enrollment state lives in the session, so these two need a session (no Bearer).
         this.post("/mfa/start", passwordConfirmSchema, async (req, res, {password}) => {
             rejectBearer(req);
-            const user = await this.requirePasswordConfirmed(req, res, password);
+            const user = await confirmPassword(req, res, password);
             if (!user) return;
 
             if (user.otpEnabled) {
@@ -107,7 +117,7 @@ export class AccountRoute extends BaseRoute {
         });
 
         this.post("/mfa/disable", mfaDisableSchema, async (req, res, {password, token}) => {
-            const user = await this.requirePasswordConfirmed(req, res, password);
+            const user = await confirmPassword(req, res, password);
             if (!user) return;
 
             if (!user.otpEnabled || !user.otpSecret) {
@@ -131,7 +141,7 @@ export class AccountRoute extends BaseRoute {
         });
 
         this.post("/revoke-session", revokeSessionSchema, async (req, res, {password, sessionID}) => {
-            const user = await this.requirePasswordConfirmed(req, res, password);
+            const user = await confirmPassword(req, res, password);
             if (!user) return;
 
             await userService.revokeSession(user.id, sessionID);

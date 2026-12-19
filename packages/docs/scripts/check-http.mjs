@@ -4,12 +4,16 @@ import {readFileSync, readdirSync} from 'node:fs';
 import {resolve, join} from 'node:path';
 import {fileURLToPath} from 'node:url';
 
+// The route classes instantiated (`new XRoute(...)`) in the body of the function or const `name`.
 function registeredClasses(source, name) {
-  const match = new RegExp(`\\bconst\\s+${name}\\s*(?::\\s*RouteClass\\[\\])?\\s*=\\s*\\[([^\\]]*)\\]`).exec(uncomment(source));
-  if (!match || !/^\s*(?:[A-Za-z_$][\w$]*\s*,\s*)*(?:[A-Za-z_$][\w$]*\s*)?$/.test(match[1])) {
-    throw new Error(`Expected a literal class array: ${name}`);
-  }
-  return match[1].split(',').map(value => value.trim()).filter(Boolean);
+  source = uncomment(source);
+  const start = new RegExp(`\\b(?:function|const)\\s+${name}\\b`).exec(source);
+  if (!start) throw new Error(`Expected route instances: ${name}`);
+  const rest = source.slice(start.index + start[0].length);
+  const end = /\n(?:export\s+)?(?:function|const)\s/.exec(rest)?.index ?? rest.length;
+  const classes = [...rest.slice(0, end).matchAll(/\bnew\s+([A-Za-z_$][\w$]*Route)\s*\(/g)].map(match => match[1]);
+  if (!classes.length) throw new Error(`Expected route instances: ${name}`);
+  return classes;
 }
 
 function serverPrefix(source, factory) {
@@ -20,8 +24,8 @@ function serverPrefix(source, factory) {
 
 export function collectEndpoints({server, framework, template, sources}) {
   const groups = [
-    [serverPrefix(server, 'registerSessionlessApiRoutes'), registeredClasses(framework, 'SESSIONLESS_ROUTES')],
-    [serverPrefix(server, 'registerApiRoutes'), [...registeredClasses(framework, 'BUILTIN_ROUTES'), ...registeredClasses(template, 'routes')]],
+    [serverPrefix(server, 'registerSessionlessApiRoutes'), registeredClasses(framework, 'registerSessionlessApiRoutes')],
+    [serverPrefix(server, 'registerApiRoutes'), [...registeredClasses(framework, 'builtinRoutes'), ...registeredClasses(template, 'routes')]],
   ];
   return groups.flatMap(([prefix, classes]) => classes.flatMap(name => {
     if (!Object.hasOwn(sources, name)) throw new Error(`Missing route source: ${name}`);
@@ -109,7 +113,7 @@ function uncomment(source) {
 
 export function extractEndpoints(source, prefix) {
   source = uncomment(source);
-  const mount = /\bsuper\(\s*(['"])(\/[^'"\\]*)\1\s*,/.exec(source);
+  const mount = /\bsuper\(\s*(['"])(\/[^'"\\]*)\1\s*[,)]/.exec(source);
   if (!mount) throw new Error('Expected a literal BaseRoute mount path');
   const calls = [...source.matchAll(/\bthis\.(get|post|put|patch|delete)\s*\(/g)];
   const endpoints = [...source.matchAll(/\bthis\.(get|post|put|patch|delete)\s*\(\s*(['"])(\/[^'"\\]*)\2\s*,/g)];

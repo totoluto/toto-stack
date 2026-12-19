@@ -3,14 +3,14 @@ import request from "supertest";
 import * as server from "toto-stack";
 import * as client from "toto-stack/client";
 import * as shared from "toto-stack/shared";
-import {AppError, BaseRoute, type Dependencies, ErrorCode} from "toto-stack";
+import {AppError, BaseRoute, ErrorCode} from "toto-stack";
 import {errorCodeForStatus} from "@server/libs/ErrorHandler";
 import {makeServer, productionConfig} from "../core/support";
 import {captureLogs} from "./support";
 
 class FailingRoute extends BaseRoute {
-    constructor(dependencies: Dependencies) {
-        super("/fail", dependencies, {auth: false});
+    constructor() {
+        super("/fail", {auth: false});
     }
 
     protected registerRoutes(): void {
@@ -46,7 +46,7 @@ describe("ErrorCode", () => {
     });
 
     it("sends a code on every error response, including body-parser failures", async () => {
-        const app = await makeServer({routes: [FailingRoute]}).createApp();
+        const app = await makeServer({routes: () => [new FailingRoute()]}).createApp();
         const post = (body: string, type = "application/json") => request(app).post("/api/auth/login").set("Content-Type", type).send(body);
 
         expect((await post("{oops")).body.code).toBe(ErrorCode.INVALID_JSON);
@@ -86,7 +86,7 @@ describe("ErrorCode", () => {
 
     it("hides an unexposed 5xx's own code in production (generic code only), keeps exposed ones with headers", async () => {
         vi.stubEnv("NODE_ENV", "production");
-        const app = await makeServer({...productionConfig, routes: [FailingRoute]}).createApp();
+        const app = await makeServer({...productionConfig, routes: () => [new FailingRoute()]}).createApp();
 
         const hidden = await request(app).get("/api/fail/coded-503");
         expect(hidden.status).toBe(503);

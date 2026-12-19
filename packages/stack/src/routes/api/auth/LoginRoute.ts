@@ -2,21 +2,25 @@ import {BaseRoute} from "@server/routes/BaseRoute";
 import {sendError} from "@server/libs/ErrorHandler";
 import {ErrorCode} from "@shared/errorCodes";
 import {respond} from "@server/libs/utils/helpers";
-import {Dependencies} from "@server/libs/Dependencies";
+import type {AuthService} from "@server/libs/security/AuthService";
+import type {AuthRateLimiter} from "@server/libs/security/AuthRateLimiter";
 import {authCredentialsSchema, otpTokenSchema} from "@server/libs/security/validation";
 import {rateLimitClientKey} from "@server/libs/security/clientIp";
 import {checkRateLimit, rejectBearer} from "@server/libs/security/routeGuards";
-import {LoginDeviceTrust} from "@server/libs/security/LoginDeviceTrust";
+import type {LoginDeviceTrust} from "@server/libs/security/LoginDeviceTrust";
 import {UserAuthState, UserStatusType} from "@shared/types/user";
 
 export class LoginRoute extends BaseRoute {
-
-    constructor(dependencies: Dependencies) {
-        super("/auth/login", dependencies, {auth: false});
+    constructor(
+        private readonly authService: AuthService,
+        private readonly authRateLimiter: AuthRateLimiter,
+        private readonly devices: LoginDeviceTrust,
+    ) {
+        super("/auth/login", {auth: false});
     }
 
     protected registerRoutes(): void {
-        const devices = new LoginDeviceTrust(this.dependencies.config);
+        const {devices} = this;
 
         // A new login always replaces a pending MFA login or setup of the session (no dead-ends).
         this.post("/", authCredentialsSchema, async (req, res, {username, password}) => {
@@ -24,7 +28,7 @@ export class LoginRoute extends BaseRoute {
             // IPv6 per /56: an attacker can't multiply the per-IP budget by rotating /64s
             const ip = rateLimitClientKey(req, 56);
             const trustedDevice = devices.trustedDevice(req, username);
-            const limit = await this.dependencies.authRateLimiter.consumeLogin(ip, username, trustedDevice);
+            const limit = await this.authRateLimiter.consumeLogin(ip, username, trustedDevice);
 
             if (!checkRateLimit(res, limit, "login attempts")) {
                 return;
@@ -33,7 +37,7 @@ export class LoginRoute extends BaseRoute {
             const result = await this.authService.login(req, username, password);
 
             if (result.authState !== UserAuthState.LOGIN) {
-                await this.dependencies.authRateLimiter.loginSucceeded(ip, username, trustedDevice);
+                await this.authRateLimiter.loginSucceeded(ip, username, trustedDevice);
             }
 
             if (result.user) {
@@ -52,13 +56,13 @@ export class LoginRoute extends BaseRoute {
             }
 
             const ip = rateLimitClientKey(req);
-            if (!checkRateLimit(res, await this.dependencies.authRateLimiter.consumeOtp(ip, pending.userId), "MFA attempts")) {
+            if (!checkRateLimit(res, await this.authRateLimiter.consumeOtp(ip, pending.userId), "MFA attempts")) {
                 return;
             }
 
             const result = await this.authService.verifyMfa(req, token);
             if (result.user) {
-                await this.dependencies.authRateLimiter.otpSucceeded(ip, result.user.id);
+                await this.authRateLimiter.otpSucceeded(ip, result.user.id);
                 devices.remember(req, res, result.user.username);
             }
 

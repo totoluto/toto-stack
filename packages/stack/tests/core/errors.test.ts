@@ -2,14 +2,14 @@ import {afterEach, beforeEach, describe, expect, it, vi} from "vitest";
 import express from "express";
 import request from "supertest";
 import {z} from "zod";
-import {AppError, BaseRoute, Dependencies} from "toto-stack";
+import {AppError, BaseRoute} from "toto-stack";
 import {RateLimiter} from "@server/libs/security/RateLimiter";
 import {resetFakeDb} from "../fakePrisma";
 import {makeServer, productionConfig} from "./support";
 
 class FailingRoute extends BaseRoute {
-    constructor(dependencies: Dependencies) {
-        super("/fail", dependencies, {auth: false});
+    constructor() {
+        super("/fail", {auth: false});
     }
 
     protected registerRoutes(): void {
@@ -59,7 +59,7 @@ describe("error responses (M1)", () => {
     });
 
     it("sends AppError status, message, code and details", async () => {
-        const app = await makeServer({routes: [FailingRoute]}).createApp();
+        const app = await makeServer({routes: () => [new FailingRoute()]}).createApp();
         const res = await request(app).get("/api/fail/app-error");
 
         expect(res.status).toBe(409);
@@ -67,7 +67,7 @@ describe("error responses (M1)", () => {
     });
 
     it("validates bodies for post/put/patch and reports the issues", async () => {
-        const app = await makeServer({routes: [FailingRoute]}).createApp();
+        const app = await makeServer({routes: () => [new FailingRoute()]}).createApp();
         const agent = request.agent(app);
         const token = (await agent.get("/api/auth/csrf")).body.data.token;
 
@@ -81,7 +81,7 @@ describe("error responses (M1)", () => {
     });
 
     it("shows unexpected error messages in development", async () => {
-        const app = await makeServer({routes: [FailingRoute]}).createApp();
+        const app = await makeServer({routes: () => [new FailingRoute()]}).createApp();
         const res = await request(app).get("/api/fail/crash");
 
         expect(res.status).toBe(500);
@@ -90,7 +90,7 @@ describe("error responses (M1)", () => {
 
     it("hides 5xx messages in production", async () => {
         vi.stubEnv("NODE_ENV", "production");
-        const app = await makeServer({...productionConfig, routes: [FailingRoute]}).createApp();
+        const app = await makeServer({...productionConfig, routes: () => [new FailingRoute()]}).createApp();
 
         const crash = await request(app).get("/api/fail/crash");
         expect(crash.status).toBe(500);
@@ -106,7 +106,7 @@ describe("error responses (M1)", () => {
     });
 
     it("does not try to send a body once headers are sent", async () => {
-        const app = await makeServer({routes: [FailingRoute]}).createApp();
+        const app = await makeServer({routes: () => [new FailingRoute()]}).createApp();
         const outcome = await request(app).get("/api/fail/after-headers").then(res => res.text, (err: Error) => err.message);
 
         expect(outcome).not.toContain('"status":"error"');

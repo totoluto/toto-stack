@@ -1,7 +1,8 @@
 import {BaseRoute} from "@server/routes/BaseRoute";
 import {respond} from "@server/libs/utils/helpers";
 import {UserAuthState, UserStatusType} from "@shared/types/user";
-import {Dependencies} from "@server/libs/Dependencies";
+import type {AuthService} from "@server/libs/security/AuthService";
+import type {SetupService} from "@server/libs/security/SetupService";
 import {usesBearerAuth} from "@server/libs/security/RequestSecurity";
 
 /**
@@ -12,15 +13,18 @@ import {usesBearerAuth} from "@server/libs/security/RequestSecurity";
  * but completing setup requires the setup token.
  */
 export class MeRoute extends BaseRoute {
-    constructor(dependencies: Dependencies) {
-        super("/auth/me", dependencies, {auth: false});
+    constructor(
+        private readonly authService: AuthService,
+        private readonly setupService: SetupService,
+    ) {
+        super("/auth/me", {auth: false});
     }
 
     protected registerRoutes(): void {
         this.get("/", async (req, res) => {
             const bearer = usesBearerAuth(req);
 
-            if (!bearer && !(await this.dependencies.setupService.isComplete())) {
+            if (!bearer && !(await this.setupService.isComplete())) {
                 const setup = req.session.setup;
                 const state = setup && setup.expiresAt > Date.now() ? UserAuthState.SETUP_VERIFY : UserAuthState.SETUP;
                 return respond<UserStatusType>(res, 200, "success", "Setup required", {user: null, authState: state});
@@ -33,7 +37,8 @@ export class MeRoute extends BaseRoute {
                 });
             }
 
-            const user = await this.authService.authenticate(req);
+            // Authenticated once per request, in front of every API route.
+            const user = req.user;
             if (!user) {
                 return respond<UserStatusType>(res, 200, "success", "Not authenticated", {
                     user: null,

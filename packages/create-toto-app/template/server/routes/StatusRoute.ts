@@ -1,4 +1,4 @@
-import {BaseRoute, respond, type Dependencies} from "toto-stack";
+import {BaseRoute, respond} from "toto-stack";
 
 /**
  * GET /api/status: unauthenticated liveness check. A minimal example of a
@@ -6,8 +6,8 @@ import {BaseRoute, respond, type Dependencies} from "toto-stack";
  * stack's GET /api/health, which the Docker healthcheck calls.
  */
 export class StatusRoute extends BaseRoute {
-    constructor(dependencies: Dependencies) {
-        super("/status", dependencies, {auth: false});
+    constructor() {
+        super("/status", {auth: false});
     }
 
     protected registerRoutes(): void {
