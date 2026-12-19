@@ -50,7 +50,7 @@ export default function Dashboard() {
             <FaTerminal size={18} aria-hidden="true" />
             <h2>Build your app</h2>
           </div>
-          <dl className="compact-list">
+          <dl className="compact-list stacked">
             {NEXT_STEPS.map(({ command, text }) => (
               <div className="compact-row" key={command}><dt><code>{command}</code></dt><dd>{text}</dd></div>
             ))}
