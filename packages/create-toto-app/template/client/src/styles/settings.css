@@ -73,6 +73,15 @@
 .settings-table .status-pill { margin: 0 .25rem .25rem 0; }
 .settings-form .form-field { display: grid; gap: .5rem; margin: 0; }
 .settings-form .form-field p { margin: 0; font-size: .75rem; line-height: 1.6; }
+.settings-form .role-picker { padding: 0; border: 0; }
+.role-picker legend { margin-bottom: .5rem; padding: 0; }
+.role-options { display: flex; flex-wrap: wrap; gap: .5rem; }
+.role-option { position: relative; display: inline-flex; align-items: center; gap: .45rem; min-height: 2.25rem; padding: .4rem .85rem; border: 1px solid var(--rule); border-radius: 2rem; background: var(--bg-elevated); color: var(--text-secondary); font-size: .8rem; font-weight: 600; cursor: pointer; transition: border-color .15s, background-color .15s, color .15s; }
+.role-option input { width: .95rem; height: .95rem; margin: 0; accent-color: var(--primary); }
+.role-option:hover { color: var(--text-primary); border-color: var(--border-default); }
+.role-option:has(input:checked) { border-color: var(--primary); background: color-mix(in srgb, var(--primary) 18%, var(--bg-elevated)); color: var(--text-primary); }
+.role-option:has(input:focus-visible) { outline: 2px solid var(--primary-ink); outline-offset: 2px; }
+.role-option:has(input:disabled) { opacity: .5; cursor: not-allowed; }
 .settings-form legend { margin-bottom: .75rem; font-size: .8rem; font-weight: 600; }
 .settings-card > .settings-actions { margin-top: 1.25rem; }
 .settings-feedback dl { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: .75rem 1.5rem; margin: 0; }

@@ -11,6 +11,7 @@ const users = [
     {id: 3, username: "other-admin", roles: ["admin"], otpEnabled: true, createdAt: "2026-01-03T00:00:00Z"},
     {id: 4, username: "app-user", roles: ["editor"], otpEnabled: false, createdAt: "2026-01-04T00:00:00Z"},
 ];
+const ROLES = ["owner", "admin", "editor", "custom-role", "unknown-role"];
 const envelope = (data: unknown, status = 200, message = "", code?: string, details?: unknown) => new Response(
     JSON.stringify({status: status < 400 ? "success" : "error", data, message, code, details}),
     {status, headers: {"Content-Type": "application/json"}},
@@ -28,7 +29,7 @@ function mockApi(handler?: (url: string, init: RequestInit) => Response | Promis
         if (url === "/api/auth/csrf") return envelope({token: "token"});
         const answer = handler?.(url, init);
         if (answer) return answer;
-        if (url === "/api/users" && (!init.method || init.method === "GET")) return envelope({users});
+        if (url === "/api/users" && (!init.method || init.method === "GET")) return envelope({users, roles: ROLES});
         throw new Error(`Unexpected request: ${init.method} ${url}`);
     });
     vi.stubGlobal("fetch", fetch);
@@ -49,7 +50,7 @@ describe("Users settings", () => {
                 await held;
                 return envelope({user: {id: 5}}, 201);
             }
-            return envelope({users});
+            return envelope({users, roles: ROLES});
         });
         mount();
         await screen.findByRole("table", {name: "Users"});
@@ -89,7 +90,7 @@ describe("Users settings", () => {
         fireEvent.change(screen.getByLabelText("Username"), {target: {value: "new-user"}});
         fireEvent.change(screen.getByLabelText("Password"), {target: {value: "new-password-123"}});
         fireEvent.change(within(screen.getByRole("form", {name: "Create user"})).getByLabelText("Your current password"), {target: {value: "actor-password-123"}});
-        fireEvent.change(screen.getByLabelText("Roles"), {target: {value: roles}});
+        if (roles) fireEvent.click(screen.getByRole("checkbox", {name: roles}));
         fireEvent.submit(screen.getByRole("form", {name: "Create user"}));
         expect((await screen.findByRole("alert")).textContent).toBe(expected);
         expect((screen.getByLabelText("Password") as HTMLInputElement).value).toBe("");
@@ -98,7 +99,7 @@ describe("Users settings", () => {
         const post = fetch.mock.calls.find(([, init]) => init?.method === "POST")!;
         expect(JSON.parse(String(post[1]?.body))).toEqual({username: "new-user", password: "new-password-123", roles: roles ? [roles] : [], currentPassword: "actor-password-123"});
         expect(screen.queryByText("User created.")).toBeNull();
-        fireEvent.change(screen.getByLabelText("Roles"), {target: {value: ""}});
+        if (roles) fireEvent.click(screen.getByRole("checkbox", {name: roles}));
         fireEvent.change(screen.getByLabelText("Password"), {target: {value: "retry-password-123"}});
         fireEvent.change(screen.getByLabelText("Your current password"), {target: {value: "retry-actor-password"}});
         fireEvent.submit(screen.getByRole("form", {name: "Create user"}));
@@ -157,7 +158,7 @@ describe("Users settings", () => {
     });
 
     it("shows an explicit empty state when no users are returned", async () => {
-        mockApi(() => envelope({users: []}));
+        mockApi(() => envelope({users: [], roles: ROLES}));
         mount();
         expect(await screen.findByText("No users found.")).toBeTruthy();
     });
@@ -171,7 +172,7 @@ describe("Users settings", () => {
                 deleted = true;
                 return envelope(undefined);
             }
-            return envelope({users: deleted ? users.filter(user => user.id !== 4) : users});
+            return envelope({users: deleted ? users.filter(user => user.id !== 4) : users, roles: ROLES});
         });
         mount();
         await screen.findByRole("table", {name: "Users"});
@@ -218,19 +219,15 @@ describe("Users settings", () => {
         expect((row("app-user").getByLabelText("Your current password") as HTMLInputElement).value).toBe("");
         expect((within(screen.getByRole("form", {name: "Create user"})).getByLabelText("Your current password") as HTMLInputElement).value).toBe("create-password");
     });
-    it.each(["admin", "owner"])("prevents an admin granting %s even if typed as a role", async role => {
-        const fetch = mockApi();
+    it("offers every configured role as a checkbox, with owner and admin locked for admins", async () => {
+        mockApi();
         mount();
         await screen.findByRole("table", {name: "Users"});
-        fireEvent.change(screen.getByLabelText("Username"), {target: {value: "new-user"}});
-        fireEvent.change(screen.getByLabelText("Password"), {target: {value: "new-password-123"}});
-        fireEvent.change(within(screen.getByRole("form", {name: "Create user"})).getByLabelText("Your current password"), {target: {value: "actor-password-123"}});
-        fireEvent.change(screen.getByLabelText("Roles"), {target: {value: role}});
-        fireEvent.submit(screen.getByRole("form", {name: "Create user"}));
-        expect((await screen.findByRole("alert")).textContent).toContain("Only owners can grant owner or admin");
-        expect(fetch.mock.calls.some(([, init]) => init?.method === "POST")).toBe(false);
-        expect((screen.getByLabelText("Password") as HTMLInputElement).value).toBe("");
-        expect((screen.getByLabelText("Your current password") as HTMLInputElement).value).toBe("");
+        const group = within(screen.getByRole("group", {name: "Roles"}));
+        expect(group.getAllByRole("checkbox").map(box => (box as HTMLInputElement).value)).toEqual(ROLES);
+        expect(disabled(group.getByRole("checkbox", {name: "owner"}))).toBe(true);
+        expect(disabled(group.getByRole("checkbox", {name: "admin"}))).toBe(true);
+        expect(disabled(group.getByRole("checkbox", {name: "editor"}))).toBe(false);
     });
     it("creates an owner-selected account, clears its password, blocks duplicate submissions and refreshes users", async () => {
         let release!: () => void;
@@ -243,7 +240,7 @@ describe("Users settings", () => {
                 created = true;
                 return envelope({user: {id: 5, username: "new-user", roles: ["owner", "admin", "custom-role"]}}, 201);
             }
-            return envelope({users: created ? [...users, {...users[3], id: 5, username: "new-user"}] : users});
+            return envelope({users: created ? [...users, {...users[3], id: 5, username: "new-user"}] : users, roles: ROLES});
         });
         mount(["owner"], 1);
         await screen.findByRole("table", {name: "Users"});
@@ -251,7 +248,8 @@ describe("Users settings", () => {
         fireEvent.change(screen.getByLabelText("Username"), {target: {value: " new-user "}});
         fireEvent.change(screen.getByLabelText("Password"), {target: {value: "new-password-123"}});
         fireEvent.change(within(screen.getByRole("form", {name: "Create user"})).getByLabelText("Your current password"), {target: {value: "actor-password-123"}});
-        fireEvent.change(screen.getByLabelText("Roles"), {target: {value: "owner, admin, custom-role"}});
+        for (const role of ["owner", "admin", "custom-role"]) fireEvent.click(screen.getByRole("checkbox", {name: role}));
+        expect(screen.getByText(/set up two-factor authentication at their first sign-in/)).toBeTruthy();
         const form = screen.getByRole("form", {name: "Create user"});
         fireEvent.submit(form);
         fireEvent.submit(form);

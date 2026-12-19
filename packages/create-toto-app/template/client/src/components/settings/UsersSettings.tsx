@@ -1,6 +1,7 @@
 import {type FormEvent, useEffect, useState} from "react";
 import {useSubmit} from "@client/hooks/useSubmit";
 import {apiFetch, canGrantRole, Role, useUser} from "toto-stack/client";
+import {requiresMfa} from "toto-stack/shared";
 import {errorMessage} from "@client/lib/apiErrors";
 
 type ListedUser = {
@@ -14,13 +15,15 @@ type ListedUser = {
 export function UsersSettings() {
     const {user} = useUser();
     const [users, setUsers] = useState<ListedUser[]>([]);
+    // Every configured role name (built-in and app-defined), as reported by the server.
+    const [availableRoles, setAvailableRoles] = useState<string[]>([]);
     const [loading, setLoading] = useState(true);
     const [listError, setListError] = useState<string | null>(null);
     const [revision, setRevision] = useState(0);
     const [username, setUsername] = useState("");
     const [password, setPassword] = useState("");
     const [currentPassword, setCurrentPassword] = useState("");
-    const [roleNames, setRoleNames] = useState("");
+    const [selectedRoles, setSelectedRoles] = useState<string[]>([]);
     const [success, setSuccess] = useState<string | null>(null);
     const [confirmId, setConfirmId] = useState<number | null>(null);
     const [deletePassword, setDeletePassword] = useState("");
@@ -57,7 +60,7 @@ export function UsersSettings() {
         if (!currentPassword) return;
         void run(async () => {
             setSuccess(null);
-            const roles = roleNames.split(",").map(role => role.trim()).filter(Boolean);
+            const roles = selectedRoles;
             const payload = {username: username.trim(), password, roles, currentPassword};
             setPassword("");
             setCurrentPassword("");
@@ -66,7 +69,7 @@ export function UsersSettings() {
             }
             await apiFetch("/api/users", {method: "POST", body: JSON.stringify(payload)});
             setUsername("");
-            setRoleNames("");
+            setSelectedRoles([]);
             setSuccess("User created.");
             refresh();
         });
@@ -74,8 +77,10 @@ export function UsersSettings() {
 
     useEffect(() => {
         let active = true;
-        void apiFetch<{users: ListedUser[]}>("/api/users").then(data => {
-            if (active) setUsers(data.users);
+        void apiFetch<{users: ListedUser[]; roles: string[]}>("/api/users").then(data => {
+            if (!active) return;
+            setUsers(data.users);
+            setAvailableRoles(data.roles);
         }).catch((error: unknown) => {
             if (active) setListError(errorMessage(error));
         }).finally(() => {
@@ -83,6 +88,10 @@ export function UsersSettings() {
         });
         return () => { active = false; };
     }, [revision]);
+
+    function toggleRole(role: string, checked: boolean) {
+        setSelectedRoles(current => checked ? [...current, role] : current.filter(selected => selected !== role));
+    }
 
     function refresh() {
         setLoading(true);
@@ -126,9 +135,14 @@ export function UsersSettings() {
                 <p id="users-password-help">Use 10–256 characters. The new user can change their password in Account.</p></div>
             <div className="form-field"><label htmlFor="users-current-password">Your current password</label>
                 <input id="users-current-password" name="currentPassword" type="password" autoComplete="current-password" required maxLength={256} value={currentPassword} disabled={pending} onChange={event => setCurrentPassword(event.target.value)} /></div>
-            <div className="form-field"><label htmlFor="users-roles">Roles</label>
-                <input id="users-roles" name="roles" value={roleNames} disabled={pending} onChange={event => setRoleNames(event.target.value)} aria-describedby="users-roles-help" />
-                <p id="users-roles-help">Enter comma-separated role names, or leave blank for no roles. The server validates names against configured roles. Only owners can grant owner or admin.</p></div>
+            <fieldset className="form-field role-picker" aria-describedby="users-roles-help" disabled={pending}>
+                <legend>Roles</legend>
+                <div className="role-options">{availableRoles.map(role => <label className="role-option" key={role}>
+                    <input type="checkbox" name="roles" value={role} checked={selectedRoles.includes(role)} disabled={!canGrantRole(user?.roles, role)} onChange={event => toggleRole(role, event.target.checked)} />
+                    <span>{role}</span>
+                </label>)}</div>
+                <p id="users-roles-help">Leave all unchecked for no roles. Only owners can grant owner or admin.{requiresMfa(selectedRoles) && " Owners and admins set up two-factor authentication at their first sign-in."}</p>
+            </fieldset>
             <div className="settings-actions"><button type="submit" className="settings-button" disabled={pending}>{pending && deletingId === null ? "Creating user…" : "Create user"}</button></div>
         </form>
         {error && <p className="settings-feedback" role="alert">{error}</p>}

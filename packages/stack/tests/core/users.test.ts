@@ -31,6 +31,7 @@ describe("built-in user API", () => {
 
         const listed = await request(app).get("/api/users").set("Authorization", `Bearer ${key}`);
         expect(listed.status).toBe(200);
+        expect(listed.body.data.roles).toEqual(["owner", "admin", "editor"]);
         expect(listed.body.data.users).toEqual(expect.arrayContaining([
             {id: created.body.data.user.id, username: "member", roles: ["editor"], otpEnabled: false, createdAt: expect.any(String)},
         ]));

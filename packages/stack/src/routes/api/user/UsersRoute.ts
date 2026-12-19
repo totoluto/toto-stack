@@ -44,6 +44,8 @@ export class UsersRoute extends BaseRoute {
             const users = await userService.listUsers();
 
             return respond(res, 200, "success", "Users retrieved", {
+                // The configured role names, so a client can offer them for new users.
+                roles: this.roles,
                 users: users.map(user => ({
                     id: user.id,
                     username: user.username,
