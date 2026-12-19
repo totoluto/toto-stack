@@ -347,7 +347,7 @@ The stack uses only established primitives and libraries. It contains no custom 
   - A user who loses their authenticator needs database intervention ([Troubleshooting](/toto-stack/maintain/troubleshooting/#a-user-lost-their-authenticator)).
   - Keep the owner's TOTP secret backed up.
 - **API keys:** one per user, no scopes, no expiry, no last-used tracking.
-- **No role-change endpoint**, and no "require MFA for role X" policy.
+- **No role-change endpoint.** MFA is required for owners and admins; requiring it for app-defined roles isn't configurable yet.
 - **Fixed policy constants.** Rate-limit thresholds and the password length policy aren't configurable yet. The Argon2id parameters and the hashing queue are configurable.
 - **`OTP_ENCRYPTION_KEY` rotation** isn't supported (users re-enroll).
 
