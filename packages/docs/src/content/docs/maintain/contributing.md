@@ -7,7 +7,7 @@ sidebar:
 
 Set up the repository, choose the right tests, and prepare a focused pull request. For application maintenance rather than framework development, see [Upgrading](/toto-stack/maintain/upgrading/).
 
-To report a security vulnerability, **don't open an issue**; follow [SECURITY.md](https://github.com/totoluto/toto-stack/blob/master/SECURITY.md).
+To report a security vulnerability, **don't open an issue**; follow the [reporting policy](/toto-stack/operate/security/#reporting-a-vulnerability).
 
 ## Development setup
 
@@ -38,15 +38,43 @@ npm run check
 
 ## Scripts and test suites
 
-The root scripts and test suites are listed in the [README](https://github.com/totoluto/toto-stack/blob/master/README.md#developing-this-repository). In short:
+The template is a workspace member that consumes the **built** `toto-stack`, so build the stack before running or typechecking the template.
 
-| Command | When |
+| Script | What it does |
 |---|---|
-| `npm run build:stack` | Before running the template, typechecking it, or running the tests that use `dist/` |
-| `npm run check` | Before every pull request: build, lint, typecheck, tests, template build |
-| `npm run test:integration` | When touching sessions, setup, users, the Prisma contract or the schema. Needs MariaDB; see the README. |
-| `npm run test:artifact` | When touching packaging: `package.json` `exports`/`files`, the build config, dependencies |
-| `npm run test:scaffold` | When touching the CLI or the template (`-- --db-url …` boots the app; `--docker` builds the images) |
+| `npm run dev` | Runs the template app (Vite client on :3000, `tsx watch` server on :3001). Needs the template's `.env` and a database; see below. |
+| `npm run build` | `build:stack`, then `build:app`. |
+| `npm run build:stack` | Builds `toto-stack` with tsdown into `packages/stack/dist`. |
+| `npm run build:app` | Builds the template: Prisma client, Vite client, esbuild server bundle. |
+| `npm run lint` / `npm run typecheck` | ESLint over the repository; `tsc` for the stack, then the template. |
+| `npm run check` | `build:stack`, `lint`, `typecheck`, `test`, `build:app`. Run it before every pull request; CI runs it too. |
+| `npm run docs:dev` / `npm run docs:check` | Serves this site; validates it (see [Documentation](#documentation)). |
+
+| Test command | Needs | When |
+|---|---|---|
+| `npm test` | nothing | Always. Stack unit and HTTP tests against an in-memory fake Prisma client, plus the CLI tests. Some use the built `dist/`, so run `build:stack` first. |
+| `npm run test:coverage` / `npm run test:shuffle -w toto-stack` | nothing | Coverage thresholds; random order (no order dependencies). |
+| `npm run test:integration` | MariaDB 11, `TOTO_TEST_DATABASE_URL` | When touching sessions, setup, users, the Prisma contract or the schema. The database is **dropped and recreated**, so its name must contain `test`. Without the variable the suite is skipped; `TOTO_TEST_DB_REQUIRED=1` makes that a failure. |
+| `npm run test:artifact` | network on first run | When touching packaging (`exports`, `files`, `bin`, build config, dependencies). Packs both packages and tests the tarballs as npm users get them. `-- --node 22,24,26` repeats the runtime checks on other Node versions. |
+| `npm run test:scaffold` | network | When touching the CLI or the template. `-- --db-url mysql://…test…` also migrates and boots the app; `--docker` builds the images; `--docker-db <container>` runs them against that MariaDB. |
+
+A disposable MariaDB for the database-backed suites:
+
+```bash
+docker run -d --rm --name toto-mariadb-test -e MARIADB_ROOT_PASSWORD=test -e MARIADB_DATABASE=toto_test -p 127.0.0.1:3307:3306 mariadb:11
+TOTO_TEST_DATABASE_URL=mysql://root:test@127.0.0.1:3307/toto_test npm run test:integration
+docker stop toto-mariadb-test
+```
+
+**Running the template app locally.** The template reads `packages/create-toto-app/template/.env`, which is git-ignored and never packed:
+
+```bash
+cd packages/create-toto-app/template
+cp sample.env .env    # replace the SESSION_SECRET placeholder; set SETUP_TOKEN and both MYSQL_* passwords
+docker compose up -d --wait db
+npm run db:deploy
+cd ../../.. && npm run dev
+```
 
 **CI** runs the unit tests on Node 22.22.0, 22.x, 24.x and 26.x. The CLI tests also run on **Windows**, so keep `create-toto-app` free of POSIX-only paths and shell commands. Dependabot proposes updates for npm dependencies, GitHub Actions, and the template's Node base image and Compose images.
 
@@ -83,7 +111,7 @@ The root scripts and test suites are listed in the [README](https://github.com/t
   - Add a template migration.
   - Describe the change in the changeset ([upgrade procedure](/toto-stack/maintain/upgrading/#schema-changes)).
 - **Documentation:**
-  - Update the relevant manual pages, README entry points and the changeset in the same pull request as the behaviour change.
+  - This site is the single source of truth. Update the relevant pages and the changeset in the same pull request as the behaviour change; the READMEs only link here.
   - Code snippets in the docs must compile against the package.
 
 ### Why there are `overrides` in two places
@@ -113,18 +141,41 @@ Releases are managed with [Changesets](https://github.com/changesets/changesets)
 npm run changeset
 ```
 
-1. Pick the affected package(s) and the bump. While we are on 0.x, use **minor** for anything breaking, including Prisma schema changes, and **patch** for everything else.
+1. Pick the affected package(s) and the bump: **major** for anything breaking, including Prisma schema changes, **minor** for new features, **patch** for fixes.
 2. Write the summary for users: what changed, and what they must do.
 3. Call out schema changes and breaking changes explicitly.
 
 The two packages form a **fixed group**: they are always released together with the same version. The CLI stamps that version into generated apps as `toto-stack: ^<version>`.
 
-Docs-only and test-only changes don't need a changeset. The changelogs (`packages/*/CHANGELOG.md`) are written by Changesets from then on. Each has a hand-written `0.1.0` entry for the initial release, which has no changeset; don't edit them otherwise.
+Docs-only and test-only changes don't need a changeset. The changelogs (`packages/*/CHANGELOG.md`) are written by Changesets; don't edit them by hand.
 
 ## Releases
 
-The full procedure, including the workflow's gates, is in [`.github/RELEASING.md`](https://github.com/totoluto/toto-stack/blob/master/.github/RELEASING.md). In short, publishing happens only from GitHub Actions, except for the very first, manual publish:
+Publishing happens only from GitHub Actions; nobody publishes from a laptop.
 
 1. Merged changesets accumulate on `master`. On every push, [`release.yml`](https://github.com/totoluto/toto-stack/blob/master/.github/workflows/release.yml) opens or updates a **"chore(release): version packages"** pull request (`npm run version-packages`). It bumps both versions, writes the changelogs, updates the template's `toto-stack` range and refreshes the lockfile.
 2. A maintainer reviews and merges that pull request.
-3. The workflow then runs `npm run check` on the merged commit, packs both packages, and publishes them with **npm trusted publishing** (GitHub OIDC, in the `npm` environment) with provenance. No long-lived npm token exists. It then pushes the `toto-stack@x.y.z` and `create-toto-app@x.y.z` tags and creates GitHub releases.
+3. If publishing is enabled, the workflow runs `npm run check` on the merged commit, packs both packages, and publishes them with **npm trusted publishing** (GitHub OIDC, in the `npm` environment) with provenance. No long-lived npm token exists. It then pushes the `toto-stack@x.y.z` and `create-toto-app@x.y.z` tags and creates GitHub releases.
+
+Pull requests opened by the workflow's `GITHUB_TOKEN` don't trigger CI; the publish job re-runs the checks itself.
+
+`master` is protected by a ruleset: changes land through pull requests with linear history (squash or rebase merge), the "Lint, typecheck, build app, audit" check, and the CodeQL gate (no new high-severity alerts).
+
+### One-time maintainer setup
+
+1. **Trusted publishing** on npmjs.com, for both `toto-stack` and `create-toto-app` (Settings → Trusted publishing): publisher GitHub Actions, user `totoluto`, repository `toto-stack`, workflow `release.yml`, environment `npm`. Then set "Publishing access" to *Require two-factor authentication and disallow tokens*. Trusted publishers can only be configured for packages that already exist, so the very first version was published by hand (`npx changeset publish`).
+2. **The `npm` environment** (Settings → Environments), restricted to `master`, optionally with required reviewers.
+3. **Workflow pull requests:** Settings → Actions → General → "Allow GitHub Actions to create and approve pull requests".
+4. **Enable publishing:** repository variable `NPM_PUBLISH_ENABLED` = `true`. Without it, the workflow only reports unpublished versions.
+5. **Code scanning:** with code scanning enabled (Settings → Code security), set the repository variable `CODE_SCANNING_ENABLED` = `true` so `codeql.yml` uploads its results.
+
+## Documentation
+
+This site (`packages/docs`, Astro Starlight, private workspace) is the only documentation. `npm run docs:check` runs the HTTP route coverage tests, compares endpoint documentation with the route registrations, checks Astro/TypeScript, generates the TypeScript API reference, validates internal links and builds the static site.
+
+- Edit guides in `src/content/docs/`; give each page a title, description and sidebar order.
+- Each HTTP endpoint heading in `src/content/docs/http/` must contain its exact method and `/api` path, or the coverage check fails.
+- Pages under `src/content/docs/api/` are generated from the public entry points and git-ignored: improve source comments instead.
+- Internal links must work under the `/toto-stack/` base path. Images live in `src/assets/` (the logo and architecture diagram are also used by the README).
+- The Documentation workflow validates every pull request; a build on `master` deploys to GitHub Pages (Settings → Pages → source "GitHub Actions"). The site follows `master` and may include unreleased changes.
+- Astro 6 / Starlight 0.40 keep the Node 22.22.0 minimum; upgrade that toolchain as a compatible set.

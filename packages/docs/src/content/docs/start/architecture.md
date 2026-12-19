@@ -5,6 +5,8 @@ sidebar:
   order: 2
 ---
 
+![toto-stack architecture: browser through Traefik into createServer, middleware, built-in and app routes, injected services, Prisma and MariaDB](../../../assets/architecture.svg)
+
 toto-stack is an application foundation, not an identity provider or a hosted service. You own the application, database, deployment, and copied template files. The package supplies the security-sensitive server foundation and browser-safe helpers.
 
 ## Package and application boundaries
@@ -65,6 +67,6 @@ For HTTP tests, `await server.createApp()` builds the Express app without listen
 
 ## Dependency flow
 
-Routes, hooks, service factories, and jobs receive the same per-server `Dependencies` container. It holds resolved configuration, Prisma, security services, email, notifications, and your [custom services](/toto-stack/guides/services/). Use `dependencies.config` instead of reading stack environment variables in application internals.
+`createServer()` is the composition root. It builds the stack's services (resolved configuration, Prisma, security services, email, notifications) and passes them, with your [custom services](/toto-stack/guides/services/), to the factories for routes, jobs and hooks. Each class receives only the services it uses through its constructor. Pass `config` (or the values you need from it) instead of reading stack environment variables in application internals.
 
 Sessions, users, roles, API keys, setup locks, and TOTP replay state live in the database. Rate limits and scheduled work are per instance by default. Logging level, format, and console patching are process-wide exceptions. Read [multi-instance requirements](/toto-stack/operate/security/#running-several-instances) before scaling.

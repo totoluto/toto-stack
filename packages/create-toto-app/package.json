@@ -14,7 +14,7 @@
     "mfa",
     "rbac"
   ],
-  "homepage": "https://github.com/totoluto/toto-stack/tree/master/packages/create-toto-app#readme",
+  "homepage": "https://totoluto.github.io/toto-stack/reference/cli/",
   "bugs": {
     "url": "https://github.com/totoluto/toto-stack/issues"
   },

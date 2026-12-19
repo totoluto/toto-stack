@@ -34,7 +34,7 @@ The CLI creates a git-ignored `.env` with random session, setup, TOTP-encryption
 2. Enter a username, a password of at least 10 characters, and the **`SETUP_TOKEN` from `.env`**.
 3. Scan the QR code with an authenticator app and confirm a current code.
 
-The owner always enrolls MFA during setup. Keep access to the authenticator and back up `OTP_ENCRYPTION_KEY`: changing or losing the encryption key breaks sign-in for users with encrypted MFA secrets.
+The owner always enrolls MFA during setup; admins you create later enroll at their first sign-in. Keep access to the authenticator and back up `OTP_ENCRYPTION_KEY`: changing or losing the encryption key breaks sign-in for users with encrypted MFA secrets.
 
 If you start a server without `SETUP_TOKEN` and no user exists yet, it prints a one-time token directly to stderr. That token changes on restart. See [Authentication](/toto-stack/guides/authentication/).
 

@@ -9,6 +9,7 @@ export default defineConfig({
     trailingSlash: 'always',
     integrations: [starlight({
         title: 'toto-stack',
+        logo: {src: './src/assets/logo.svg'},
         description: 'Build, extend and deploy secure full-stack TypeScript applications.',
         social: [{icon: 'github', label: 'GitHub', href: 'https://github.com/totoluto/toto-stack'}],
         editLink: {baseUrl: 'https://github.com/totoluto/toto-stack/edit/master/packages/docs/'},
