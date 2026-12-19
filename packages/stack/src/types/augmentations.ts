@@ -41,6 +41,15 @@ declare module "express-session" {
             expiresAt: number;
         };
 
+        /** Password verified for an owner/admin without MFA: enrollment required before sign-in (epoch-ms expiry). */
+        mfaEnrollment?: {
+            userId: SessionUserType['id'];
+            secret: string;
+            expiresAt: number;
+            /** Fingerprint of the password hash the login was verified against. */
+            credential: string;
+        };
+
         /** MFA enrollment of the signed-in user in progress (epoch-ms expiry). */
         mfaSetup?: {
             secret: string;

@@ -2,6 +2,7 @@ import {beforeEach, describe, expect, it} from "vitest";
 import request from "supertest";
 import {createServer} from "toto-stack";
 import {createFakePrisma} from "../fakePrisma";
+import {enableMfa} from "../helpers";
 
 const OWNER_PASSWORD = "owner-password-123";
 
@@ -13,6 +14,7 @@ describe("built-in user API", () => {
         const app = await server.createApp();
         const {userService} = server.services;
         const owner = await userService.createUser("owner", OWNER_PASSWORD, ["owner"]);
+        await enableMfa(server.services, owner.id);
         const key = await userService.issueApiKey(owner.id);
         return {app, prisma, server, key, owner};
     }
@@ -85,7 +87,7 @@ describe("built-in user API", () => {
             expect.objectContaining({operation: "findUnique"}), // Bearer authentication
             expect.objectContaining({operation: "findUnique", args: {
                 where: {id: member.id},
-                select: {id: true, username: true, roles: {select: {role: {select: {name: true}}}}},
+                select: {id: true, username: true, otpEnabled: true, roles: {select: {role: {select: {name: true}}}}},
             }}),
             expect.objectContaining({operation: "findFirst", args: {
                 where: {id: owner.id},

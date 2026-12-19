@@ -9,16 +9,18 @@ const requests: {path: string; body: unknown}[] = [];
 let failVerify = false;
 let otpEnabled = false;
 let accountFailure = false;
+let roles: string[] = [];
 afterEach(cleanup);
 beforeEach(() => {
     requests.length = 0;
     failVerify = false;
     otpEnabled = false;
     accountFailure = false;
+    roles = [];
     clearCsrfToken();
     vi.stubGlobal("fetch", vi.fn(async (path: string, init: RequestInit = {}) => {
         if (path === "/api/auth/csrf") return new Response(JSON.stringify({status: "success", data: {token: "csrf"}}));
-        if (path === "/api/account") return new Response(JSON.stringify(accountFailure ? {status: "error", message: "Account unavailable"} : {status: "success", data: {account: {id: 1, username: "alice", roles: [], otpEnabled, apiKeyEnabled: false}, sessions: []}}), {status: accountFailure ? 503 : 200});
+        if (path === "/api/account") return new Response(JSON.stringify(accountFailure ? {status: "error", message: "Account unavailable"} : {status: "success", data: {account: {id: 1, username: "alice", roles, otpEnabled, apiKeyEnabled: false}, sessions: []}}), {status: accountFailure ? 503 : 200});
         requests.push({path, body: init.body ? JSON.parse(String(init.body)) : undefined});
         if (failVerify && path.endsWith("/verify")) return new Response(JSON.stringify({status: "error", message: "Invalid MFA token.", code: "MFA_INVALID"}), {status: 400});
         if (path.endsWith("/verify")) otpEnabled = true;
@@ -46,6 +48,14 @@ it("does not treat a failed account load as disabled and can retry", async () =>
     accountFailure = false;
     fireEvent.click(screen.getByRole("button", {name: "Retry"}));
     await screen.findByText("Two-factor authentication is enabled.");
+});
+
+it("offers no turn-off for owner and admin accounts, which require MFA", async () => {
+    roles = ["admin"];
+    otpEnabled = true;
+    render(h(MfaSettings));
+    await screen.findByText("Two-factor authentication is enabled. It is required for owner and admin accounts.");
+    expect(screen.queryByRole("button", {name: "Turn off two-factor authentication"})).toBeNull();
 });
 
 it("loads the disabled status and offers setup only", async () => {

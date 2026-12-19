@@ -23,6 +23,14 @@ export type Role = BuiltinRole | (string & {});
 /** The built-in role names, in privilege order. */
 export const BUILTIN_ROLES: readonly BuiltinRole[] = [Role.OWNER, Role.ADMIN];
 
+/** Roles whose accounts must use two-factor authentication (TOTP) to sign in. */
+export const MFA_REQUIRED_ROLES: readonly BuiltinRole[] = [Role.OWNER, Role.ADMIN];
+
+/** Whether an account with these roles must use two-factor authentication. */
+export function requiresMfa(userRoles: readonly Role[] | null | undefined): boolean {
+    return !!userRoles?.some(role => (MFA_REQUIRED_ROLES as readonly Role[]).includes(role));
+}
+
 /**
  * Whether a user holding `userRoles` satisfies at least one of `requiredRoles`.
  *

@@ -1,7 +1,7 @@
 import type {Express} from "express";
 import {createServer, StackConfig} from "toto-stack";
 import fakePrisma, {resetFakeDb} from "../fakePrisma";
-import {agentFor, completeSetup, postJson, TEST_SETUP_TOKEN} from "../helpers";
+import {agentFor, completeSetup, postJson, signIn, TEST_SETUP_TOKEN} from "../helpers";
 import {withTemplateRoutes} from "../templateRoutes";
 
 export {fakePrisma, resetFakeDb};
@@ -37,10 +37,10 @@ export async function createUserVia(creator: ReturnType<typeof agentFor>, userna
     return res.body.data.user.id;
 }
 
-/** Logs a password-only user in on a new agent. */
+/** Logs a user without MFA in on a new agent (owners/admins enroll on the way). */
 export async function loginAgent(app: Express, username: string, password: string) {
     const agent = agentFor(app);
-    const res = await postJson(agent, "/api/auth/login", {username, password});
+    const {res} = await signIn(agent, username, password);
     if (res.body.data?.authState !== "authenticated") {
         throw new Error(`login ${username} failed: ${res.status} ${JSON.stringify(res.body)}`);
     }

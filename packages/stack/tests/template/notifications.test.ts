@@ -4,6 +4,7 @@ import type {NotificationHandlers} from "toto-stack";
 import {resetFakeDb} from "../fakePrisma";
 import {makeServer} from "../core/support";
 import {captureLogs} from "../correctness/support";
+import {enableMfa} from "../helpers";
 
 const REMOTE_SECRET = "upstream says: invalid token xoxb-123-SECRET";
 
@@ -12,7 +13,9 @@ async function appWith(handlers: NotificationHandlers | undefined) {
     const server = makeServer({notifications: {handlers}});
     const app = await server.createApp();
     const {userService} = server.services;
-    const apiKey = await userService.issueApiKey((await userService.createUser("boss", "a-long-password", ["owner"])).id);
+    const boss = await userService.createUser("boss", "a-long-password", ["owner"]);
+    await enableMfa(server.services, boss.id);
+    const apiKey = await userService.issueApiKey(boss.id);
     const send = (body: object) => request(app).post("/api/notifications/send").set("Authorization", `Bearer ${apiKey}`).send(body);
     return {send};
 }

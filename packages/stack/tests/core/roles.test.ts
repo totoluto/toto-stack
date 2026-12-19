@@ -3,6 +3,7 @@ import request from "supertest";
 import {BaseRoute, canGrantRole, hasAnyRole, Role} from "toto-stack";
 import fakePrisma, {resetFakeDb} from "../fakePrisma";
 import {makeServer} from "./support";
+import {enableMfa} from "../helpers";
 
 class EditorRoute extends BaseRoute {
     constructor() {
@@ -79,6 +80,7 @@ describe("role checks on routes", () => {
         keys = {};
         for (const [name, roles] of [["owner", [Role.OWNER]], ["admin", [Role.ADMIN]], ["editor", ["editor"]], ["member", []]] as const) {
             const user = await userService.createUser(name, "a-long-password", [...roles]);
+            await enableMfa(server.services, user.id);
             keys[name] = await userService.issueApiKey(user.id);
         }
     });

@@ -67,6 +67,8 @@ export const ErrorCode = {
     MFA_NOT_ENABLED: "MFA_NOT_ENABLED",
     /** 400: /account/mfa/verify without a (live) /account/mfa/start. */
     MFA_ENROLLMENT_NOT_STARTED: "MFA_ENROLLMENT_NOT_STARTED",
+    /** 403: owner and admin accounts can't turn MFA off. */
+    MFA_REQUIRED: "MFA_REQUIRED",
 
     // Account and user management (built-in /api/account and /api/users;
     // USERNAME_TAKEN also comes from userService.createUser)

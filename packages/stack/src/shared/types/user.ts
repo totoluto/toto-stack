@@ -13,6 +13,8 @@ export enum UserAuthState {
     OTP = "otp",
     SETUP = "setup",
     SETUP_VERIFY = "setup-verify",
+    /** Password verified, but the owner/admin account has no MFA yet: enroll before signing in. */
+    MFA_SETUP = "mfa-setup",
 }
 
 /** Structural shape of the stack's base Role model. */
