@@ -320,15 +320,35 @@ describe("main: scaffolding", () => {
         assert.ok(run(["color"], {templateDir: fakeTemplate(), stdoutOptions: {isTTY: true}}).stdout.includes(ESC));
     });
 
-    it("initializes git only with --git", () => {
+    it("initializes git with an initial commit (never containing .env), only with --git", () => {
         const git = spawnSync("git", ["--version"]);
         if (git.status !== 0) return;
-        const withGit = run(["with-git", "--git"], {templateDir: fakeTemplate()});
+        const identity = {GIT_AUTHOR_NAME: "Test", GIT_AUTHOR_EMAIL: "test@example.com", GIT_COMMITTER_NAME: "Test", GIT_COMMITTER_EMAIL: "test@example.com"};
+        const withGit = run(["with-git", "--git"], {templateDir: fakeTemplate(), env: identity});
         assert.equal(withGit.code, 0, withGit.stderr);
-        assert.ok(existsSync(path.join(withGit.cwd, "with-git", ".git")));
+        const repo = path.join(withGit.cwd, "with-git");
+        const log = spawnSync("git", ["log", "--format=%s"], {cwd: repo, encoding: "utf8"});
+        assert.equal(log.stdout.trim(), "Initial commit from create-toto-app");
+        const committed = spawnSync("git", ["ls-files"], {cwd: repo, encoding: "utf8"}).stdout.split("\n");
+        assert.ok(committed.includes("server/index.ts"));
+        // The fake template's .gitignore doesn't list .env: the CLI still keeps it out.
+        assert.ok(existsSync(path.join(repo, ".env")));
+        assert.equal(committed.includes(".env"), false);
 
         const withoutGit = run(["without-git", "--no-git"], {templateDir: fakeTemplate()});
         assert.equal(existsSync(path.join(withoutGit.cwd, "without-git", ".git")), false);
+    });
+
+    it("keeps the repository and explains when the initial commit fails", () => {
+        const git = spawnSync("git", ["--version"]);
+        if (git.status !== 0) return;
+        const config = path.join(tempDir(), "gitconfig");
+        writeFileSync(config, "[user]\n\tuseConfigOnly = true\n");
+        const env = {GIT_CONFIG_GLOBAL: config, GIT_CONFIG_NOSYSTEM: "1", GIT_AUTHOR_NAME: "", GIT_AUTHOR_EMAIL: "", GIT_COMMITTER_NAME: "", GIT_COMMITTER_EMAIL: "", EMAIL: ""};
+        const result = run(["no-identity"], {templateDir: fakeTemplate(), env});
+        assert.equal(result.code, 0, result.stderr);
+        assert.ok(existsSync(path.join(result.cwd, "no-identity", ".git")));
+        assert.match(result.stdout, /initial git commit failed/);
     });
 
     it("scaffolds the real template", () => {
