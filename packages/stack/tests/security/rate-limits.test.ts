@@ -228,6 +228,18 @@ describe("login lockout (M3)", () => {
         expect(warn).toHaveBeenCalledTimes(2);
     });
 
+    it("the global limiter stops API requests before they reach authentication", async () => {
+        const {server, app} = await freshServer();
+        const authenticate = vi.spyOn(server.services.authService, "authenticate");
+        const statuses: number[] = [];
+        // The server-wide limit is 1000 requests per minute and client.
+        for (let i = 0; i < 1001; i++) statuses.push((await request(app).get("/api/auth/me").set("Authorization", "Bearer toto_x")).status);
+
+        expect(statuses.slice(0, 1000).every(status => status === 200)).toBe(true);
+        expect(statuses[1000]).toBe(429);
+        expect(authenticate).toHaveBeenCalledTimes(1000);
+    }, 60_000);
+
     it("the global limiter logs once per client and window", async () => {
         const warn = vi.spyOn(Logger.prototype, "warn");
         const {RateLimiter} = await import("@server/libs/security/RateLimiter");
