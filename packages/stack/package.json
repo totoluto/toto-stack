@@ -46,7 +46,11 @@
     "./package.json": "./package.json"
   },
   "types": "./dist/index.d.ts",
+  "bin": {
+    "toto-cli": "./bin/toto-cli.js"
+  },
   "files": [
+    "bin",
     "dist",
     "prisma",
     "LICENSE",

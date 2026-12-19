@@ -226,6 +226,7 @@ function nextSteps({appName, dirArg, packageManager, gitInitialized}) {
         ".env was generated with random secrets (see sample.env for all options).",
         "Open http://localhost:3000/login and create the owner account with the SETUP_TOKEN from .env.",
         "Keep OTP_ENCRYPTION_KEY stable and backed up: changing it breaks MFA sign-in.",
+        "Generate code with `npx toto-cli add route <Name>` or `npx toto-cli add service <Name>`.",
     ];
     if (packageManager === "pnpm") {
         notes.push("pnpm: if it skipped dependency build scripts (prisma, esbuild), run `pnpm approve-builds`.");
