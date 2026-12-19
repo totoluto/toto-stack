@@ -193,6 +193,20 @@ describe("user management", () => {
         expect(next.body.data.authState).toBe(UserAuthState.OTP);
     });
 
+    it("rate-limits enrollment codes like sign-in codes", async () => {
+        await createUser("admin", ADMIN_PASSWORD, ["admin"]);
+        const admin = agentFor(app);
+        const login = await postJson(admin, "/api/auth/login", {username: "admin", password: ADMIN_PASSWORD});
+        const wrong = totp(login.body.data.key) === "000000" ? "111111" : "000000";
+
+        const statuses: number[] = [];
+        for (let attempt = 0; attempt < 6; attempt++) {
+            statuses.push((await postJson(admin, "/api/auth/login/enroll", {token: wrong})).status);
+        }
+        expect(statuses.slice(0, 5)).toEqual([200, 200, 200, 200, 200]);
+        expect(statuses[5]).toBe(429);
+    });
+
     it("rejects enrollment without a pending admin login", async () => {
         const res = await postJson(agentFor(app), "/api/auth/login/enroll", {token: "123456"});
         expect(res.status).toBe(401);
