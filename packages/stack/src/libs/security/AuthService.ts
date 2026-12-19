@@ -1,5 +1,6 @@
 import crypto from "node:crypto";
 import {PrismaUserType, SessionUserType, UserAuthState, UserStatusType} from "@shared/types/user";
+import {requiresMfa} from "@shared/roles";
 import {Request, Response} from "express";
 import {UserService} from "@server/libs/services/UserService";
 import type {SessionService} from "@server/libs/security/SessionService";
@@ -10,6 +11,9 @@ import {deriveKey} from "@server/libs/security/keys";
 
 /** Pending MFA logins, first-run setup and MFA enrollment expire after 10 minutes. */
 const PENDING_TTL_MS = 1000 * 60 * 10;
+
+/** A login result; `qrCode` and `key` come with MFA_SETUP (the enrollment an owner/admin must finish). */
+export type LoginResult = UserStatusType & {qrCode?: string; key?: string};
 
 export class AuthService {
     public static readonly OTP_MAX_AGE = PENDING_TTL_MS;
@@ -34,13 +38,14 @@ export class AuthService {
      *
      * A session counts only within its absolute lifetime (from sign-in). Its
      * user is normally joined to the session read (no extra query); only
-     * credential-free columns are loaded.
+     * credential-free columns are loaded. Owners and admins without MFA are
+     * never authenticated: they have to sign in again and enroll.
      */
     public async authenticate(req: Request): Promise<SessionUserType | null> {
         const apiKey = bearerToken(req);
         if (apiKey !== null) {
             const user = apiKey ? await this.userService.getByApiKey(apiKey) : null;
-            return user ? this.toSessionUser(user) : null;
+            return user ? this.signedInUser(user) : null;
         }
 
         const userId = req.session.userId;
@@ -50,7 +55,7 @@ export class AuthService {
 
         const loaded = this.sessionService.loadedUser(req);
         const user = loaded?.id === userId ? loaded : await this.userService.getSessionUser(userId);
-        return user ? this.toSessionUser(user) : null;
+        return user ? this.signedInUser(user) : null;
     }
 
     /**
@@ -58,7 +63,7 @@ export class AuthService {
      * the session. Unknown usernames cost the same password-hash work as known
      * ones, and every failure looks the same.
      */
-    public async login(req: Request, username: string, password: string): Promise<UserStatusType> {
+    public async login(req: Request, username: string, password: string): Promise<LoginResult> {
         this.clearPendingState(req);
 
         const user = await this.userService.getByUsername(username);
@@ -82,8 +87,65 @@ export class AuthService {
             return {user: null, authState: UserAuthState.OTP};
         }
 
+        if (requiresMfa(this.roleNames(user))) {
+            await this.sessionService.regenerate(req);
+            const expiresAt = Date.now() + PENDING_TTL_MS;
+            req.session.cookie.expires = new Date(expiresAt);
+            const {secret, qrCode} = await this.mfaService.generate(user.username);
+            req.session.mfaEnrollment = {userId: user.id, secret, expiresAt, credential: this.credentialFingerprint(user)};
+
+            return {user: null, authState: UserAuthState.MFA_SETUP, qrCode, key: secret};
+        }
+
         const userSession = this.toSessionUser(user);
         await this.sessionService.establish(req, userSession);
+
+        return {user: userSession, authState: UserAuthState.AUTHENTICATED};
+    }
+
+    /** The pending MFA enrollment of an owner/admin login, or undefined (expired state is removed). */
+    public pendingEnrollment(req: Request): Request["session"]["mfaEnrollment"] {
+        const pending = req.session.mfaEnrollment;
+        if (pending && !(pending.expiresAt > Date.now())) {
+            delete req.session.mfaEnrollment;
+            return undefined;
+        }
+
+        return pending;
+    }
+
+    /**
+     * Finishes the enrollment an owner/admin login started: enables MFA with
+     * the pending secret and signs the user in. A wrong code keeps the
+     * enrollment pending; a changed account (deleted, new password, MFA
+     * enabled elsewhere) ends it.
+     */
+    public async completeEnrollment(req: Request, token: string): Promise<UserStatusType> {
+        const pending = this.pendingEnrollment(req);
+        if (!pending) {
+            return this.loginFailed();
+        }
+
+        const user = await this.userService.getById(pending.userId);
+        if (!user || user.otpEnabled || !this.sameCredential(pending.credential, user)) {
+            await this.sessionService.destroy(req);
+            return this.loginFailed();
+        }
+
+        const step = this.mfaService.verify(token, pending.secret);
+        if (step === null) {
+            return {user: null, authState: UserAuthState.MFA_SETUP};
+        }
+
+        if (!(await this.userService.enableMfa(user.id, this.mfaService.sealSecret(pending.secret), step))) {
+            await this.sessionService.destroy(req);
+            return this.loginFailed();
+        }
+
+        const userSession = this.toSessionUser(user);
+        // Regenerating drops the pending enrollment (and its secret) with the old session.
+        await this.sessionService.establish(req, userSession);
+        await this.userService.revokeOtherSessions(user.id, req.sessionID);
 
         return {user: userSession, authState: UserAuthState.AUTHENTICATED};
     }
@@ -145,7 +207,7 @@ export class AuthService {
     /** Ends the session (also a pending MFA login or setup). Never fails for anonymous visitors. */
     public async logout(req: Request, res: Response): Promise<UserStatusType> {
         const hasState = req.session.userId !== undefined || req.session.otp !== undefined
-            || req.session.setup !== undefined || req.session.mfaSetup !== undefined;
+            || req.session.setup !== undefined || req.session.mfaSetup !== undefined || req.session.mfaEnrollment !== undefined;
 
         if (hasState) {
             await this.sessionService.destroy(req, res);
@@ -154,9 +216,10 @@ export class AuthService {
         return {user: null, authState: UserAuthState.LOGIN};
     }
 
-    /** Removes pending MFA-login and setup state from the session. */
+    /** Removes pending MFA-login, enrollment and setup state from the session. */
     public clearPendingState(req: Request): void {
         delete req.session.otp;
+        delete req.session.mfaEnrollment;
         delete req.session.setup;
     }
 
@@ -175,11 +238,15 @@ export class AuthService {
         return {user: null, authState: UserAuthState.LOGIN};
     }
 
+    private signedInUser(user: StackSessionUser): SessionUserType | null {
+        return !user.otpEnabled && requiresMfa(this.roleNames(user)) ? null : this.toSessionUser(user);
+    }
+
+    private roleNames(user: Pick<StackSessionUser, "roles">): string[] {
+        return user.roles.map(userRole => userRole.role.name);
+    }
+
     private toSessionUser(user: StackSessionUser): SessionUserType {
-        return {
-            id: user.id,
-            username: user.username,
-            roles: user.roles.map(userRole => userRole.role.name),
-        };
+        return {id: user.id, username: user.username, roles: this.roleNames(user)};
     }
 }

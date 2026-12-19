@@ -348,7 +348,7 @@ describe("TOTP forms", () => {
         const authenticated = {user: {id: 1, username: "owner", roles: ["owner"]}, authState: UserAuthState.AUTHENTICATED};
         const api = mockVerify("/api/auth/setup/verify", () => authenticated);
         const onSuccess = vi.fn();
-        render(withUser(h(TOTPSetupForm, {qrCode: "data:image/png;base64,", manualKey: "KEY", onSuccess})));
+        render(withUser(h(TOTPSetupForm, {qrCode: "data:image/png;base64,", manualKey: "KEY", endpoint: "/api/auth/setup/verify", pendingState: UserAuthState.SETUP_VERIFY, onSuccess})));
 
         paste(boxes()[0], "654321");
         fireEvent.submit(screen.getByRole("button", {name: /^Verif/}).closest("form")!);

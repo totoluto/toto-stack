@@ -2,7 +2,7 @@ import {afterEach, beforeEach, describe, expect, it, vi} from "vitest";
 import request from "supertest";
 import {createServer, type Server} from "toto-stack";
 import {createFakePrisma} from "../fakePrisma";
-import {advanceClock, agentFor, postJson} from "../helpers";
+import {advanceClock, agentFor, enableMfa, postJson, signIn} from "../helpers";
 
 const ACTOR_PASSWORD = "owner-password-123";
 const NEW_PASSWORD = "member-password-123";
@@ -12,12 +12,14 @@ describe("user management password confirmation", () => {
     let prisma: ReturnType<typeof createFakePrisma>;
     let app: Awaited<ReturnType<Server["createApp"]>>;
     let key: string;
+    let ownerSecret: string;
 
     beforeEach(async () => {
         prisma = createFakePrisma();
         server = createServer({prisma, roles: ["editor"], http: {trustProxy: 1}, logger: {patchConsole: false}, security: {setupToken: "test-setup-token-0123456789"}});
         app = await server.createApp();
         const owner = await server.services.userService.createUser("owner", ACTOR_PASSWORD, ["owner"]);
+        ownerSecret = await enableMfa(server.services, owner.id);
         key = await server.services.userService.issueApiKey(owner.id);
     });
     afterEach(async () => {
@@ -82,7 +84,7 @@ describe("user management password confirmation", () => {
 
     it("requires actor confirmation for cookie-authenticated mutations too", async () => {
         const actor = agentFor(app);
-        expect((await postJson(actor, "/api/auth/login", {username: "owner", password: ACTOR_PASSWORD})).body.data.authState).toBe("authenticated");
+        expect((await signIn(actor, "owner", ACTOR_PASSWORD, ownerSecret)).res.body.data.authState).toBe("authenticated");
         const missing = await postJson(actor, "/api/users", {username: "member", password: NEW_PASSWORD});
         expect(missing.status).toBe(400);
         const wrong = await postJson(actor, "/api/users", {username: "member", password: NEW_PASSWORD, currentPassword: NEW_PASSWORD});
@@ -153,6 +155,7 @@ describe("user management password confirmation", () => {
     it("limits creation by IP even when different actors stay within their individual budgets", async () => {
         for (let actor = 0; actor < 4; actor++) {
             const owner = await server.services.userService.createUser(`owner-${actor}`, ACTOR_PASSWORD, ["owner"]);
+            await enableMfa(server.services, owner.id);
             const actorKey = await server.services.userService.issueApiKey(owner.id);
             for (let attempt = 0; attempt < 5; attempt++) {
                 const duplicate = await request(app).post("/api/users").set("Authorization", `Bearer ${actorKey}`)

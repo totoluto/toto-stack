@@ -98,7 +98,7 @@ describe("database calls per request (H8)", () => {
             fakePrisma.user.findUnique = userFind;
         }
 
-        const userSelect = {id: true, username: true, roles: {select: {role: {select: {name: true}}}}};
+        const userSelect = {id: true, username: true, otpEnabled: true, roles: {select: {role: {select: {name: true}}}}};
         expect(selects).toEqual([
             userSelect,
             {data: true, createdAt: true, lastSeenAt: true, expiresAt: true, user: {select: userSelect}},

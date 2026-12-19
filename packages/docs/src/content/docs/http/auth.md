@@ -91,6 +91,19 @@ Rate limits, per 10 minutes:
 - 5 per account and IP.
 - 10 per account.
 
+### `POST /api/auth/login/enroll`
+
+*Public, session only.* Body: `{token}` (6 digits). Owners and admins without MFA get `mfa-setup` (with `qrCode` and `key`) from the password step and must enroll here before they are signed in.
+
+| Response | When |
+|---|---|
+| 200 `authenticated` | Code correct: MFA is enabled, other sessions are revoked, and the session gets a new id. |
+| 200 `mfa-setup` | Wrong code; try again. |
+| 200 `login` | The account was deleted, enabled MFA elsewhere, or its password changed; the enrollment is discarded. |
+| 401 `MFA_NOT_PENDING` | No live enrollment (expired after 10 minutes, or never started). Log in again. |
+
+Rate limits as for `/login/verify`.
+
 ### `POST /api/auth/logout`
 
 *Public, session only.* Body: none or `{}`.

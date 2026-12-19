@@ -1,7 +1,7 @@
 import {expect, it} from "vitest";
 import type {Express} from "express";
 import type {Agent} from "supertest";
-import {agentFor, completeSetup, csrf, del, postJson} from "../helpers";
+import {agentFor, completeSetup, csrf, del, postJson, totp} from "../helpers";
 import {createRealServer, describeDb, useDatabase} from "./support";
 
 const OWNER_PASSWORD = "owner-password-123";
@@ -12,7 +12,11 @@ async function login(app: Express, username: string, password: string, userAgent
     const token = await csrf(agent);
     const req = agent.post("/api/auth/login").set("X-CSRF-Token", token);
     if (userAgent) req.set("User-Agent", userAgent);
-    const res = await req.send({username, password});
+    let res = await req.send({username, password});
+    // Admins enroll MFA at their first sign-in.
+    if (res.body.data?.authState === "mfa-setup") {
+        res = await postJson(agent, "/api/auth/login/enroll", {token: totp(res.body.data.key)});
+    }
     expect(res.body.data?.authState, JSON.stringify(res.body)).toBe("authenticated");
     return agent;
 }

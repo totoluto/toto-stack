@@ -9,6 +9,7 @@ import request from "supertest";
 import {BackgroundService, BaseRoute} from "toto-stack";
 import fakePrisma, {resetFakeDb} from "../fakePrisma";
 import {makeServer} from "./support";
+import {enableMfa} from "../helpers";
 
 type Server = ReturnType<typeof makeServer>;
 const servers: Server[] = [];
@@ -332,7 +333,9 @@ describe("built-in routes (M10/M11)", () => {
         const server = makeServer({notifications: {handlers: {ops: {send: async () => undefined}}}});
         const app = await server.createApp();
         const {userService} = server.services;
-        const apiKey = await userService.issueApiKey((await userService.createUser("boss", "a-long-password", ["owner"])).id);
+        const boss = await userService.createUser("boss", "a-long-password", ["owner"]);
+    await enableMfa(server.services, boss.id);
+    const apiKey = await userService.issueApiKey(boss.id);
         const asOwner = (path: string) => request(app).get(path).set("Authorization", `Bearer ${apiKey}`);
 
         expect((await asOwner("/api/users")).body.data.users).toEqual([expect.objectContaining({username: "boss", roles: ["owner"]})]);

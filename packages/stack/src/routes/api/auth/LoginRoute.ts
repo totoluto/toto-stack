@@ -2,7 +2,7 @@ import {BaseRoute} from "@server/routes/BaseRoute";
 import {sendError} from "@server/libs/ErrorHandler";
 import {ErrorCode} from "@shared/errorCodes";
 import {respond} from "@server/libs/utils/helpers";
-import type {AuthService} from "@server/libs/security/AuthService";
+import type {AuthService, LoginResult} from "@server/libs/security/AuthService";
 import type {AuthRateLimiter} from "@server/libs/security/AuthRateLimiter";
 import {authCredentialsSchema, otpTokenSchema} from "@server/libs/security/validation";
 import {rateLimitClientKey} from "@server/libs/security/clientIp";
@@ -44,7 +44,7 @@ export class LoginRoute extends BaseRoute {
                 devices.remember(req, res, result.user.username);
             }
 
-            return respond<UserStatusType>(res, 200, "success", "Login processed", result);
+            return respond<LoginResult>(res, 200, "success", "Login processed", result);
         });
 
         this.post("/verify", otpTokenSchema, async (req, res, {token}) => {
@@ -67,6 +67,29 @@ export class LoginRoute extends BaseRoute {
             }
 
             return respond<UserStatusType>(res, 200, "success", "MFA verification processed", result);
+        });
+
+        // Owners and admins without MFA enroll here before their first sign-in completes.
+        this.post("/enroll", otpTokenSchema, async (req, res, {token}) => {
+            rejectBearer(req);
+
+            const pending = this.authService.pendingEnrollment(req);
+            if (!pending) {
+                return sendError(res, 401, "No MFA enrollment pending", {code: ErrorCode.MFA_NOT_PENDING});
+            }
+
+            const ip = rateLimitClientKey(req);
+            if (!checkRateLimit(res, await this.authRateLimiter.consumeOtp(ip, pending.userId), "MFA attempts")) {
+                return;
+            }
+
+            const result = await this.authService.completeEnrollment(req, token);
+            if (result.user) {
+                await this.authRateLimiter.otpSucceeded(ip, result.user.id);
+                devices.remember(req, res, result.user.username);
+            }
+
+            return respond<UserStatusType>(res, 200, "success", "MFA enrollment processed", result);
         });
     }
 }

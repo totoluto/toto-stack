@@ -2,7 +2,7 @@ import {beforeEach, describe, expect, it} from "vitest";
 import {Express} from "express";
 import {Agent} from "supertest";
 import {UserAuthState} from "@shared/types/user";
-import {advanceClock, agentFor, createOwnerContext, del, postJson, totp} from "./helpers";
+import {advanceClock, agentFor, createOwnerContext, del, postJson, signIn, totp} from "./helpers";
 import type {FakePrisma} from "./fakePrisma";
 
 const OWNER_PASSWORD = "owner-secret-password";
@@ -27,7 +27,7 @@ describe("user management", () => {
 
     async function login(username: string, password: string): Promise<Agent> {
         const agent = agentFor(app);
-        const res = await postJson(agent, "/api/auth/login", {username, password});
+        const {res} = await signIn(agent, username, password);
         expect(res.body.data.authState).toBe(UserAuthState.AUTHENTICATED);
         return agent;
     }
@@ -145,24 +145,72 @@ describe("user management", () => {
     });
 
     it("enrolls and disables MFA with password + token confirmation", async () => {
-        await createUser("admin", ADMIN_PASSWORD, ["admin"]);
-        const admin = await login("admin", ADMIN_PASSWORD);
+        await createUser("member", MEMBER_PASSWORD);
+        const member = await login("member", MEMBER_PASSWORD);
 
-        const start = await postJson(admin, "/api/account/mfa/start", {password: ADMIN_PASSWORD});
+        const start = await postJson(member, "/api/account/mfa/start", {password: MEMBER_PASSWORD});
         expect(start.status).toBe(200);
         const secret = start.body.data.key;
 
-        const verify = await postJson(admin, "/api/account/mfa/verify", {token: totp(secret)});
+        const verify = await postJson(member, "/api/account/mfa/verify", {token: totp(secret)});
         expect(verify.status).toBe(200);
 
-        const again = await postJson(admin, "/api/account/mfa/start", {password: ADMIN_PASSWORD});
+        const again = await postJson(member, "/api/account/mfa/start", {password: MEMBER_PASSWORD});
         expect(again.status).toBe(409);
 
         // Move to the next TOTP step so the disable token isn't a replay
         advanceClock(31_000);
 
-        const disable = await postJson(admin, "/api/account/mfa/disable", {password: ADMIN_PASSWORD, token: totp(secret)});
+        const disable = await postJson(member, "/api/account/mfa/disable", {password: MEMBER_PASSWORD, token: totp(secret)});
         expect(disable.status).toBe(200);
+    });
+
+    it("makes a new admin enroll MFA at the first sign-in and keeps it required", async () => {
+        await createUser("admin", ADMIN_PASSWORD, ["admin"]);
+        const admin = agentFor(app);
+
+        const login = await postJson(admin, "/api/auth/login", {username: "admin", password: ADMIN_PASSWORD});
+        expect(login.body.data).toMatchObject({user: null, authState: UserAuthState.MFA_SETUP, qrCode: expect.stringMatching(/^data:image\/png/)});
+        const secret: string = login.body.data.key;
+        // Not signed in yet: the pending enrollment grants nothing
+        expect((await admin.get("/api/account")).status).toBe(401);
+        expect((await admin.get("/api/auth/me")).body.data.authState).toBe(UserAuthState.LOGIN);
+
+        const wrong = await postJson(admin, "/api/auth/login/enroll", {token: totp(secret) === "000000" ? "111111" : "000000"});
+        expect(wrong.body.data).toEqual({user: null, authState: UserAuthState.MFA_SETUP});
+
+        const enrolled = await postJson(admin, "/api/auth/login/enroll", {token: totp(secret)});
+        expect(enrolled.body.data.authState).toBe(UserAuthState.AUTHENTICATED);
+        expect((await admin.get("/api/account")).body.data.account.otpEnabled).toBe(true);
+
+        // The next sign-in asks for the code, and MFA can't be turned off
+        advanceClock(31_000);
+        const disable = await postJson(admin, "/api/account/mfa/disable", {password: ADMIN_PASSWORD, token: totp(secret)});
+        expect(disable.status).toBe(403);
+        expect(disable.body.code).toBe("MFA_REQUIRED");
+
+        const next = await postJson(agentFor(app), "/api/auth/login", {username: "admin", password: ADMIN_PASSWORD});
+        expect(next.body.data.authState).toBe(UserAuthState.OTP);
+    });
+
+    it("rejects enrollment without a pending admin login", async () => {
+        const res = await postJson(agentFor(app), "/api/auth/login/enroll", {token: "123456"});
+        expect(res.status).toBe(401);
+        expect(res.body.code).toBe("MFA_NOT_PENDING");
+    });
+
+    it("stops authenticating an admin whose MFA is off (existing sessions and API keys)", async () => {
+        await createUser("member", MEMBER_PASSWORD);
+        const member = await login("member", MEMBER_PASSWORD);
+        const key = await issueKey(member, MEMBER_PASSWORD);
+
+        // Promoted outside the API (e.g. in the database): MFA is now required
+        const user = await prisma.user.findUnique({where: {username: "member"}, select: {id: true}});
+        const adminRole = await prisma.role.findUnique({where: {name: "admin"}});
+        await prisma.userRole.create({data: {userId: user!.id, roleId: adminRole!.id}});
+
+        expect((await member.get("/api/account")).status).toBe(401);
+        expect((await agentFor(app).get("/api/account").set("Authorization", `Bearer ${key}`)).status).toBe(401);
     });
 
     it("protects against self-deletion and owner deletion", async () => {

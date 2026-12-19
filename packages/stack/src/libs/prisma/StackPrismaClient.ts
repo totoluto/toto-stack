@@ -53,11 +53,13 @@ export type StackSessionRow = {
 
 /**
  * The user columns loaded to authenticate a request: no password, API key or
- * TOTP fields. Used for the user joined to a session and for Bearer lookups.
+ * TOTP secret. `otpEnabled` decides whether an owner/admin may sign in.
+ * Used for the user joined to a session and for Bearer lookups.
  */
 export const SESSION_USER_SELECT = {
     id: true,
     username: true,
+    otpEnabled: true,
     roles: {select: {role: {select: {name: true}}}},
 } as const;
 
@@ -65,11 +67,12 @@ export const SESSION_USER_SELECT = {
 export type StackSessionUser = {
     id: number;
     username: string;
+    otpEnabled: boolean;
     roles: {role: {name: string}}[];
 };
 
 /** Only the credential flags needed by the account screen. API key hash stays internal. */
-export const ACCOUNT_SELECT = {...SESSION_USER_SELECT, otpEnabled: true, apiKey: true} as const;
+export const ACCOUNT_SELECT = {...SESSION_USER_SELECT, apiKey: true} as const;
 export type StackAccountRow = StackSessionUser & Pick<StackUserRow, "otpEnabled" | "apiKey">;
 
 /** Session metadata only; never read the session payload for account listings. */

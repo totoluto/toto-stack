@@ -1,7 +1,7 @@
 import {vi} from "vitest";
 import {Express} from "express";
 import request, {Agent} from "supertest";
-import {createServer, Server, StackConfig} from "toto-stack";
+import {createServer, Server, StackConfig, type StackServices} from "toto-stack";
 import {generateSync} from "@otplib/totp";
 import {crypto as nodeCryptoPlugin} from "@otplib/plugin-crypto-node";
 import {base32} from "@otplib/plugin-base32-scure";
@@ -79,6 +79,30 @@ export function advanceClock(ms: number): void {
         vi.useFakeTimers({toFake: ["Date"], shouldAdvanceTime: true});
     }
     vi.setSystemTime(Date.now() + ms);
+}
+
+/**
+ * Password login, completing the second step: with `secret`, the TOTP code of
+ * a user with MFA; for an owner/admin without MFA, the enrollment it has to
+ * finish (returning the new secret).
+ */
+export async function signIn(agent: Agent, username: string, password: string, secret?: string): Promise<{res: request.Response; secret?: string}> {
+    const res = await postJson(agent, "/api/auth/login", {username, password});
+    const state = res.body.data?.authState;
+    if (state === "otp" && secret) {
+        return {res: await postJson(agent, "/api/auth/login/verify", {token: totp(secret)}), secret};
+    }
+    if (state !== "mfa-setup") return {res};
+
+    const enrolled: string = res.body.data.key;
+    return {res: await postJson(agent, "/api/auth/login/enroll", {token: totp(enrolled)}), secret: enrolled};
+}
+
+/** Turns MFA on for a user created directly through UserService (owners and admins can't authenticate without it). Returns its TOTP secret. */
+export async function enableMfa(services: Pick<StackServices, "userService" | "mfaService">, userId: number): Promise<string> {
+    const {secret} = await services.mfaService.generate("test");
+    await services.userService.enableMfa(userId, services.mfaService.sealSecret(secret), 0);
+    return secret;
 }
 
 // Runs the initial owner setup (username + password + TOTP) through the API.

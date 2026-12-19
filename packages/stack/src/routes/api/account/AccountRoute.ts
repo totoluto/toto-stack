@@ -2,6 +2,7 @@ import type {Request, Response} from "express";
 import {BaseRoute} from "@server/routes/BaseRoute";
 import {sendError} from "@server/libs/ErrorHandler";
 import {ErrorCode} from "@shared/errorCodes";
+import {requiresMfa} from "@shared/roles";
 import {respond} from "@server/libs/utils/helpers";
 import {AuthService} from "@server/libs/security/AuthService";
 import type {AuthRateLimiter} from "@server/libs/security/AuthRateLimiter";
@@ -117,6 +118,10 @@ export class AccountRoute extends BaseRoute {
         });
 
         this.post("/mfa/disable", mfaDisableSchema, async (req, res, {password, token}) => {
+            if (requiresMfa(this.currentUser(req).roles)) {
+                return sendError(res, 403, "Owner and admin accounts must keep MFA enabled.", {code: ErrorCode.MFA_REQUIRED});
+            }
+
             const user = await confirmPassword(req, res, password);
             if (!user) return;
 
