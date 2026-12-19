@@ -9,6 +9,7 @@ import {MfaSettings} from "@client/components/settings/MfaSettings";
 import {UsersSettings} from "@client/components/settings/UsersSettings";
 import {NotificationsSettings} from "@client/components/settings/NotificationsSettings";
 import {ServiceSettings} from "@client/components/settings/ServiceSettings";
+import {roleLabels} from "@client/lib/roles";
 
 const sections = [
     {id: "account", icon: <FaUser aria-hidden="true"/>, title: "Account", description: "Your identity, password and API access.", admin: false},
@@ -37,7 +38,7 @@ export default function Settings() {
                 <aside className="settings-rail">
                     <div className="settings-identity">
                         <span className="settings-avatar" aria-hidden="true">{user.username.slice(0, 1).toUpperCase()}</span>
-                        <div><strong>{user.username}</strong><span>{user.roles.join(", ") || "Member"}</span></div>
+                        <div><strong>{user.username}</strong><span>{roleLabels(user.roles, "Member")}</span></div>
                     </div>
                     <nav className="settings-nav" aria-label="Settings sections">
                         {available.map(section => {

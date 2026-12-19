@@ -1,6 +1,7 @@
 import { Link } from "react-router";
 import { useUser } from "toto-stack/client";
 import "@client/styles/panels.css";
+import { roleLabels } from "@client/lib/roles";
 import { FaUser, FaTerminal } from "react-icons/fa";
 
 const NEXT_STEPS = [
@@ -39,7 +40,7 @@ export default function Dashboard() {
           </div>
           <dl className="compact-list">
             <div className="compact-row"><dt>Username</dt><dd>{user.username}</dd></div>
-            <div className="compact-row"><dt>Roles</dt><dd>{user.roles.length > 0 ? user.roles.join(", ") : "No roles"}</dd></div>
+            <div className="compact-row"><dt>Roles</dt><dd>{roleLabels(user.roles, "No roles")}</dd></div>
           </dl>
           <Link className="panel-link" to="/admin/settings">Manage account and security →</Link>
         </article>
