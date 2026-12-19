@@ -1,5 +1,27 @@
 # toto-stack
 
+## 1.0.0
+
+### Major Changes
+
+- Require two-factor authentication for admins as well as owners. An owner or admin without MFA gets the new `mfa-setup` state (with a QR code) after the password step and signs in only after enrolling through `POST /api/auth/login/enroll`. Existing sessions and API keys of owners/admins without MFA stop authenticating, and `POST /api/account/mfa/disable` answers `403 MFA_REQUIRED` for them. The template's sign-in screen handles the enrollment and its settings hide the turn-off for these accounts. [#58](https://github.com/totoluto/toto-stack/pull/58) by [@totoluto](https://github.com/totoluto)
+
+- Replace the shared `Dependencies` object with constructor injection. Routes, services and jobs take the services they use as constructor parameters; `createServer()` wires them through factories (`routes: services => [new TodoRoute(services.userService)]`). App service types are inferred from the `services` factory, so the `CustomServices` augmentation is gone. `Dependencies`, `CustomServices`, `StackState` and `RouteClass` are removed; use `StackServices` and `AppServices`. `server.dependencies` is now `server.services`. See the upgrading guide. [#58](https://github.com/totoluto/toto-stack/pull/58) by [@totoluto](https://github.com/totoluto)
+
+### Minor Changes
+
+- `create-toto-app` now makes the initial commit ("Initial commit from create-toto-app") after `git init`, keeping the generated `.env` out of it. Without a git identity the repository is still created, with a note to commit the staged files yourself. [#58](https://github.com/totoluto/toto-stack/pull/58) by [@totoluto](https://github.com/totoluto)
+
+- New `>_` logo in the template (also used as the favicon). Documentation now lives only on the documentation site; the package READMEs link there. [#61](https://github.com/totoluto/toto-stack/pull/61) by [@totoluto](https://github.com/totoluto)
+
+- Show role labels instead of raw role keys in the template (users table, role picker, dashboard, settings). Labels live in `client/src/lib/roles.ts`; unlabelled app roles are humanized (`custom-role` becomes "Custom role"). [#60](https://github.com/totoluto/toto-stack/pull/60) by [@totoluto](https://github.com/totoluto)
+
+- `GET /api/users` also returns the configured role names (`roles`). The template's "Create user" form offers them as a multi-select (checkbox chips) instead of a comma-separated text field, with owner and admin locked for admins. [#58](https://github.com/totoluto/toto-stack/pull/58) by [@totoluto](https://github.com/totoluto)
+
+- Redesign the template's landing page (top bar, hero with a getting-started terminal, feature grid, footer), tighten the sign-in card, and replace the dashboard's placeholder panels with the account details and accurate next steps (`toto-cli` generators). [#58](https://github.com/totoluto/toto-stack/pull/58) by [@totoluto](https://github.com/totoluto)
+
+- Add the `toto-cli` code generator, shipped as a bin of `toto-stack`: `npx toto-cli add route <Name> [--path] [--public] [--roles]` and `npx toto-cli add service <Name>` write the file and register it. The template gains `server/services/index.ts` (`createServices()` and the `Services` type) and marker comments the generator inserts above. [#58](https://github.com/totoluto/toto-stack/pull/58) by [@totoluto](https://github.com/totoluto)
+
 ## 0.2.1
 
 ### Patch Changes
