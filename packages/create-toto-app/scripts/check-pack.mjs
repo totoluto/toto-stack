@@ -66,6 +66,14 @@ export function resolveNpm(env = process.env, execPath = process.execPath, platf
     return platform === "win32" ? {command: "npm.cmd", args: [], shell: true} : {command: "npm", args: [], shell: false};
 }
 
+/** The file paths of one package from `npm pack --dry-run --json`: an array up to npm 11, keyed by package name from npm 12. */
+export function packedFiles(json) {
+    const parsed = JSON.parse(json);
+    const [result] = Array.isArray(parsed) ? parsed : Object.values(parsed ?? {});
+    if (!result || !Array.isArray(result.files)) return undefined;
+    return result.files.map((file) => file.path.split(path.sep).join("/"));
+}
+
 function npmPackDryRun() {
     const npm = resolveNpm();
     let out;
@@ -80,18 +88,18 @@ function npmPackDryRun() {
         throw new Error(`could not run \`npm pack --dry-run\` (${[npm.command, ...npm.args].join(" ")}): ${err.message}`, {cause: err});
     }
 
-    let result;
+    let files;
     try {
-        [result] = JSON.parse(out);
+        files = packedFiles(out);
     } catch {
         // fall through to the shape check
     }
 
-    if (!result || !Array.isArray(result.files)) {
+    if (!files) {
         throw new Error(`unexpected \`npm pack --dry-run --json\` output: ${out.slice(0, 200)}`);
     }
 
-    return result.files.map((file) => file.path.split(path.sep).join("/"));
+    return files;
 }
 
 function main() {

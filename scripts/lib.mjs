@@ -172,9 +172,9 @@ export function packPackages(dest) {
         throw new Error(`npm pack failed:\n${result.output()}`)
     }
 
-    // Lifecycle scripts (prepack) may print before the JSON array.
-    const json = result.stdout.slice(result.stdout.search(/^\[/m));
-    const packed = JSON.parse(json).map((entry) => ({
+    // Lifecycle scripts (prepack) may print before the JSON. npm 12 keys it by package name; npm 11 prints an array.
+    const parsed = JSON.parse(result.stdout.slice(result.stdout.search(/^[[{]/m)));
+    const packed = (Array.isArray(parsed) ? parsed : Object.values(parsed)).map((entry) => ({
         name: entry.name,
         version: entry.version,
         filename: entry.filename,
