@@ -75,6 +75,10 @@ async function main() {
             }
             await typeChecks(consumer);
             await browserCheck(consumer);
+            await checks.check("npx toto-cli runs from the installed tarball", () => {
+                const result = run("npx", ["--no-install", "toto-cli", "--help"], {cwd: consumer});
+                return result.ok && result.stdout.includes("toto-cli add") ? undefined : result.output();
+            });
         }
     } catch (err) {
         checks.fail("artifact tests aborted", err instanceof Error ? err.stack ?? err.message : String(err));
@@ -95,7 +99,7 @@ async function contentChecks({stack, cli}) {
     });
 
     await checks.check("toto-stack tarball has its entry points and no sources", () => {
-        const required = ["package.json", "README.md", "prisma/base.prisma", ...["index", "client", "shared"].flatMap((entry) => [`dist/${entry}.js`, `dist/${entry}.d.ts`])];
+        const required = ["package.json", "README.md", "prisma/base.prisma", "bin/toto-cli.js", ...["index", "client", "shared"].flatMap((entry) => [`dist/${entry}.js`, `dist/${entry}.d.ts`])];
         const missing = required.filter((file) => !stack.files.includes(file));
         const forbidden = stack.files.filter((file) => /^(src|tests|fixtures|coverage|node_modules)\//.test(file) || isLocalFile(file));
         return [

@@ -2,6 +2,7 @@ import path from "node:path";
 import {ConfigError, createServer} from "toto-stack";
 import prisma from "./prisma";
 import {routes} from "./routes";
+import {createServices} from "./services";
 
 /** Logs a startup failure (config errors without a stack trace) and exits. */
 async function fail(message: string, err: unknown): Promise<never> {
@@ -16,8 +17,10 @@ const server = await Promise.resolve().then(() => createServer({
     // The built client next to this file: server/public in development
     // (after `npm run build:client`), dist/public in the production bundle.
     frontend: {dir: path.join(import.meta.dirname, "public")},
-    // The app's API routes (users, notifications, status): see server/routes.
-    // The stack adds the sign-in flow (/api/auth), /api/account and /api/health.
+    // The app's own services (server/services), built from the stack's.
+    services: createServices,
+    // The app's API routes (notifications, status): see server/routes.
+    // The stack adds the sign-in flow (/api/auth), /api/account, /api/users and /api/health.
     routes,
     // SIGINT/SIGTERM: drain requests, stop jobs, then onShutdown; a second
     // signal exits immediately.
@@ -30,7 +33,6 @@ const server = await Promise.resolve().then(() => createServer({
     },
     // Extend here as the app grows:
     // roles: ["editor"],
-    // services: (stack) => ({invoices: new InvoiceService(stack.prisma)}),
     // backgroundServices: (services) => [new MyWorker(services.invoices)],
     // cronJobs: (services) => [new MyNightlyJob(services.prisma)],
     // session: {absoluteTimeout: 7 * 24 * 60 * 60 * 1000, idleTimeout: 24 * 60 * 60 * 1000},

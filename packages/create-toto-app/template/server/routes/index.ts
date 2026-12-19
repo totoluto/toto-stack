@@ -1,4 +1,4 @@
-import type {StackServices} from "toto-stack";
+import type {Services} from "../services";
 import {StatusRoute} from "./StatusRoute";
 import {NotificationRoute} from "./NotificationRoute";
 
@@ -11,7 +11,8 @@ import {NotificationRoute} from "./NotificationRoute";
  * user management (/api/users) and /api/health. It mounts those first,
  * so don't reuse their paths.
  */
-export const routes = (services: StackServices) => [
+export const routes = (services: Services) => [
     new StatusRoute(),
     new NotificationRoute(services.notificationService),
+    // npx toto-cli add route <Name> inserts new routes above this line.
 ];
