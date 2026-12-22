@@ -1,5 +1,11 @@
 # toto-stack
 
+## 1.1.0
+
+### Minor Changes
+
+- Add `PUT /api/users/:id/roles` so owners and admins can change another user's roles, with the same rules as creating and deleting users (password confirmation, grantable roles only, owners and your own account protected). The template's Users settings get an inline role editor. [#70](https://github.com/totoluto/toto-stack/pull/70) by [@totoluto](https://github.com/totoluto)
+
 ## 1.0.0
 
 ### Major Changes
