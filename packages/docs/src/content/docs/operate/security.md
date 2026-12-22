@@ -249,10 +249,10 @@ State-changing requests (`POST`, `PUT`, `PATCH`, `DELETE`) under `/api` need an 
   - An empty role list means any signed-in user.
 - **Granting** (`canGrantRole`; enforced by the built-in `/api/users` endpoints):
   - Only owners may grant `owner` or `admin`; admins may grant app roles.
-  - Deleting a user requires being able to grant all of its roles, so admins can't delete admins.
-  - Owners can't be deleted through the API, and users can't delete themselves there.
+  - Deleting a user or changing its roles requires being able to grant all of its roles (and, for a change, every new role), so admins can't delete, demote or promote admins.
+  - Owners can't be deleted or have their roles changed through the API, and users can't delete themselves or change their own roles there.
 - **Trust in admins.** Admins are trusted to manage ordinary users and see the user list. They can't touch owners or other admins.
-- **Role changes** of an existing user aren't exposed by the API. Change roles in the database, or delete and recreate the user.
+- **Role changes** (`PUT /api/users/:id/roles`) apply on the user's next request, since roles are loaded per request. A user promoted to owner or admin is signed out until they enroll MFA at the next sign-in.
 
 ## Rate limits
 
@@ -347,7 +347,7 @@ The stack uses only established primitives and libraries. It contains no custom 
   - A user who loses their authenticator needs database intervention ([Troubleshooting](/toto-stack/maintain/troubleshooting/#a-user-lost-their-authenticator)).
   - Keep the owner's TOTP secret backed up.
 - **API keys:** one per user, no scopes, no expiry, no last-used tracking.
-- **No role-change endpoint.** MFA is required for owners and admins; requiring it for app-defined roles isn't configurable yet.
+- **MFA for app roles.** MFA is required for owners and admins; requiring it for app-defined roles isn't configurable yet.
 - **Fixed policy constants.** Rate-limit thresholds and the password length policy aren't configurable yet. The Argon2id parameters and the hashing queue are configurable.
 - **`OTP_ENCRYPTION_KEY` rotation** isn't supported (users re-enroll).
 

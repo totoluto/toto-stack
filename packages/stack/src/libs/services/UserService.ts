@@ -122,6 +122,24 @@ export class UserService {
         }
     }
 
+    /**
+     * Replaces a user's roles in one transaction and returns the updated user,
+     * or null if the user doesn't exist. Sessions pick the change up on their
+     * next request, since roles are loaded per request.
+     */
+    public async setRoles(userID: number, roles: readonly Role[]): Promise<StackSessionUser | null> {
+        return this.prisma.$transaction(async tx => {
+            if (!(await tx.user.findUnique({where: {id: userID}, select: SESSION_USER_SELECT}))) return null;
+
+            await tx.userRole.deleteMany({where: {userId: userID}});
+            for (const role of new Set(roles)) {
+                await tx.userRole.create({data: {user: {connect: {id: userID}}, role: {connect: {name: role}}}});
+            }
+
+            return tx.user.findUnique({where: {id: userID}, select: SESSION_USER_SELECT});
+        });
+    }
+
     /** The full user (credentials included), for login. */
     public async getByUsername(username: string): Promise<PrismaUserType | null> {
         return this.prisma.user.findFirst({where: {username}, include: INCLUDE_ROLES});

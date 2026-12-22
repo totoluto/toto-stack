@@ -31,6 +31,10 @@ Every release has notes in the package changelogs (`packages/stack/CHANGELOG.md`
 
 To see what changed in the template between two releases, diff `packages/create-toto-app/template` between the two release tags (`create-toto-app@<version>`), e.g. `git diff create-toto-app@0.1.0 create-toto-app@0.2.0 -- packages/create-toto-app/template`. Alternatively, scaffold a throwaway app with the new version (`npm create toto-app@<version> tmp-app`) and compare it with yours.
 
+## Upgrading from 1.0 to 1.1
+
+No breaking changes. The new `PUT /api/users/:id/roles` endpoint is mounted automatically. To let admins use it from your client, port the role editor (`EditRoles` and the "Edit roles" button) from the template's `client/src/components/settings/UsersSettings.tsx`.
+
 ## Upgrading from 0.x to 1.0
 
 Install `toto-stack@^1.0.0`. No Prisma migration is required.

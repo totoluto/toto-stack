@@ -46,7 +46,7 @@ Anonymous requests receive **401 `UNAUTHORIZED`**. Bearer authentication is not 
 
 Endpoints that take `password` or `currentPassword` check the caller's existing password (a string of 1–256 characters):
 - A wrong password gives **403 `PASSWORD_CONFIRMATION_FAILED`**.
-- Every password-confirmation attempt counts against a shared budget of **10 per actor/account and 30 per IP per 15 minutes**, successful or not. The account endpoints and `POST`/`DELETE /api/users` share these counters; switching endpoints or between session and Bearer authentication does not grant a separate budget.
+- Every password-confirmation attempt counts against a shared budget of **10 per actor/account and 30 per IP per 15 minutes**, successful or not. The account endpoints and `POST`/`PUT`/`DELETE /api/users` share these counters; switching endpoints or between session and Bearer authentication does not grant a separate budget.
 
 ### `POST /api/account/password`
 

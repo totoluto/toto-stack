@@ -51,7 +51,7 @@ export {BaseRoute} from "@server/routes/BaseRoute";
 export type {RouteOptions, RouteHandler, BodyRouteHandler} from "@server/routes/BaseRoute";
 export {AppError, sendError} from "@server/libs/ErrorHandler";
 export type {AppErrorOptions} from "@server/libs/ErrorHandler";
-export {noPayloadSchema, createUserSchema, sendNotificationSchema} from "@server/libs/security/validation";
+export {noPayloadSchema, createUserSchema, updateUserRolesSchema, sendNotificationSchema} from "@server/libs/security/validation";
 export {ErrorCode} from "@shared/errorCodes";
 export type {NoPayload, CreateUserPayload, SendNotificationPayload} from "@server/libs/security/validation";
 export type {Request, Response, NextFunction, Router} from "express";

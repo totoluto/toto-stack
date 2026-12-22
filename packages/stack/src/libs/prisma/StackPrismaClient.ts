@@ -180,12 +180,16 @@ export interface StackPrismaClient {
         deleteMany(args: {where: SessionWhere}): Promise<{count: number}>;
     };
     $queryRaw(query: TemplateStringsArray, ...values: unknown[]): Promise<unknown>;
-    /** Interactive transaction (first-owner setup). */
+    /** Interactive transaction (first-owner setup, replacing a user's roles). */
     $transaction<R>(fn: (tx: StackTransactionClient) => Promise<R>): Promise<R>;
 }
 
 /** The delegates the stack uses inside $transaction. */
 export type StackTransactionClient = {
-    user: Pick<StackPrismaClient["user"], "count" | "create">;
+    user: Pick<StackPrismaClient["user"], "count" | "create" | "findUnique">;
     setupLock: SetupLockDelegate;
+    userRole: {
+        deleteMany(args: {where: {userId: number}}): Promise<{count: number}>;
+        create(args: {data: {user: {connect: {id: number}}; role: {connect: {name: string}}}}): Promise<unknown>;
+    };
 };

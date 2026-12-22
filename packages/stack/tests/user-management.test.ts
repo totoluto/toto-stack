@@ -2,7 +2,7 @@ import {beforeEach, describe, expect, it} from "vitest";
 import {Express} from "express";
 import {Agent} from "supertest";
 import {UserAuthState} from "@shared/types/user";
-import {advanceClock, agentFor, createOwnerContext, del, postJson, signIn, totp} from "./helpers";
+import {advanceClock, agentFor, createOwnerContext, del, postJson, putJson, signIn, totp} from "./helpers";
 import type {FakePrisma} from "./fakePrisma";
 
 const OWNER_PASSWORD = "owner-secret-password";
@@ -240,5 +240,46 @@ describe("user management", () => {
 
         const deleted = await del(owner, `/api/users/${memberId}`, {currentPassword: OWNER_PASSWORD});
         expect(deleted.status).toBe(200);
+    });
+
+    it("changes another user's roles with password confirmation", async () => {
+        const memberId = await createUser("member", MEMBER_PASSWORD);
+        const member = await login("member", MEMBER_PASSWORD);
+        expect((await member.get("/api/users")).status).toBe(403);
+
+        const wrong = await putJson(owner, `/api/users/${memberId}/roles`, {currentPassword: "wrong-password-123", roles: ["admin"]});
+        expect(wrong.status).toBe(403);
+
+        const unknown = await putJson(owner, `/api/users/${memberId}/roles`, {currentPassword: OWNER_PASSWORD, roles: ["nope"]});
+        expect(unknown.status).toBe(400);
+
+        const promoted = await putJson(owner, `/api/users/${memberId}/roles`, {currentPassword: OWNER_PASSWORD, roles: ["admin", "admin"]});
+        expect(promoted.status, JSON.stringify(promoted.body)).toBe(200);
+        expect(promoted.body.data.user.roles).toEqual(["admin"]);
+
+        // The promoted session is now an admin without MFA, so it stops authenticating until it enrolls.
+        expect((await member.get("/api/users")).status).toBe(401);
+
+        const demoted = await putJson(owner, `/api/users/${memberId}/roles`, {currentPassword: OWNER_PASSWORD, roles: []});
+        expect(demoted.body.data.user.roles).toEqual([]);
+        const listed = await owner.get("/api/users");
+        expect(listed.body.data.users.find((user: {id: number}) => user.id === memberId).roles).toEqual([]);
+    });
+
+    it("keeps admins from changing admins, owners and themselves", async () => {
+        const adminId = await createUser("admin", ADMIN_PASSWORD, ["admin"]);
+        const otherAdminId = await createUser("other-admin", ADMIN_PASSWORD, ["admin"]);
+        const memberId = await createUser("member", MEMBER_PASSWORD);
+        const ownerId = (await owner.get("/api/users")).body.data.users.find((user: {username: string}) => user.username === "owner").id;
+        const admin = agentFor(app);
+        await signIn(admin, "admin", ADMIN_PASSWORD);
+
+        const change = (id: number, roles: string[]) => putJson(admin, `/api/users/${id}/roles`, {currentPassword: ADMIN_PASSWORD, roles});
+        expect((await change(adminId, [])).body.code).toBe("CANNOT_CHANGE_OWN_ROLES");
+        expect((await change(otherAdminId, [])).body.code).toBe("USER_PROTECTED");
+        expect((await change(ownerId, [])).body.code).toBe("USER_PROTECTED");
+        expect((await change(memberId, ["admin"])).body.code).toBe("ROLE_NOT_GRANTABLE");
+        expect((await change(9999, [])).status).toBe(404);
+        expect((await putJson(admin, "/api/users/0x1/roles", {currentPassword: ADMIN_PASSWORD, roles: []})).status).toBe(400);
     });
 });
