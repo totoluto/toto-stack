@@ -89,6 +89,18 @@ export function createUserSchema(configuredRoles: readonly Role[]) {
 
 export type CreateUserPayload = z.infer<ReturnType<typeof createUserSchema>>;
 
+/**
+ * Body of a "change roles" request (the built-in PUT /api/users/:id/roles):
+ * the complete new role list (configured names, duplicates removed) and the
+ * actor's currentPassword. Whether the caller may make the change is checked
+ * separately (canGrantRole on the old and the new roles).
+ */
+export function updateUserRolesSchema(configuredRoles: readonly Role[]) {
+    return createUserSchema(configuredRoles).pick({roles: true, currentPassword: true}).strict();
+}
+
+export type UpdateUserRolesPayload = z.infer<ReturnType<typeof updateUserRolesSchema>>;
+
 const notificationMetadataValue = z.union([z.string().max(1024), z.number(), z.boolean()]);
 
 /**

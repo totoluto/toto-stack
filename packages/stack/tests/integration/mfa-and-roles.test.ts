@@ -52,4 +52,19 @@ describeDb("roles across restarts (H5)", () => {
         const ed = await db.prisma().user.findFirst({where: {username: "ed"}, include: {roles: {include: {role: true}}}});
         expect(ed?.roles.map(userRole => userRole.role.name)).toEqual(["editor"]);
     });
+
+    it("replaces a user's roles in one transaction (PUT /api/users/:id/roles)", async () => {
+        const {server} = await createRealServer(db.prisma(), {roles: ["editor", "viewer"]});
+        const {userService} = server.services;
+        const ed = await userService.createUser("ed", "editor-password-1", ["editor"]);
+
+        const updated = await userService.setRoles(ed.id, ["viewer", "admin", "viewer"]);
+        expect(updated?.roles.map(userRole => userRole.role.name).sort()).toEqual(["admin", "viewer"]);
+        expect((await userService.setRoles(ed.id, []))?.roles).toEqual([]);
+        expect(await userService.setRoles(999_999, ["viewer"])).toBeNull();
+        // An unknown role fails the whole change; the previous roles stay.
+        await userService.setRoles(ed.id, ["editor"]);
+        await expect(userService.setRoles(ed.id, ["viewer", "missing"])).rejects.toThrow();
+        expect((await userService.getSessionUser(ed.id))?.roles.map(userRole => userRole.role.name)).toEqual(["editor"]);
+    });
 });

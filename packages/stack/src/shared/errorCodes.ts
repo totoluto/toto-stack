@@ -84,7 +84,9 @@ export const ErrorCode = {
     USER_NOT_FOUND: "USER_NOT_FOUND",
     /** 400: users can't delete their own account. */
     CANNOT_DELETE_SELF: "CANNOT_DELETE_SELF",
-    /** 403: owners can't be deleted; admins can't delete admins. */
+    /** 400: users can't change their own roles. */
+    CANNOT_CHANGE_OWN_ROLES: "CANNOT_CHANGE_OWN_ROLES",
+    /** 403: owners can't be deleted or have their roles changed; admins can't delete or change admins. */
     USER_PROTECTED: "USER_PROTECTED",
 
     // Notifications (the template's POST /api/notifications/send)

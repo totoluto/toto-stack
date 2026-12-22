@@ -29,6 +29,7 @@ export function UsersSettings() {
     const [confirmId, setConfirmId] = useState<number | null>(null);
     const [deletePassword, setDeletePassword] = useState("");
     const [deletingId, setDeletingId] = useState<number | null>(null);
+    const [editingId, setEditingId] = useState<number | null>(null);
     const {loading: pending, error, run} = useSubmit();
 
     function protectedReason(target: ListedUser): string | undefined {
@@ -36,6 +37,23 @@ export function UsersSettings() {
         if (target.roles.includes(Role.OWNER)) return "Owner accounts cannot be deleted.";
         if (!target.roles.every(role => canGrantRole(user?.roles, role))) return "Only an owner can delete this user.";
         return undefined;
+    }
+
+    function editReason(target: ListedUser): string | undefined {
+        if (target.id === user?.id) return "You cannot change your own roles.";
+        if (target.roles.includes(Role.OWNER)) return "Owner roles cannot be changed.";
+        if (!target.roles.every(role => canGrantRole(user?.roles, role))) return "Only an owner can change this user.";
+        return undefined;
+    }
+
+    function saveRoles(target: ListedUser, roles: string[], confirmPassword: string) {
+        void run(async () => {
+            setSuccess(null);
+            await apiFetch(`/api/users/${target.id}/roles`, {method: "PUT", body: JSON.stringify({roles, currentPassword: confirmPassword})});
+            setEditingId(null);
+            setSuccess(`Roles of ${target.username} updated.`);
+            refresh();
+        });
     }
 
     function deleteUser(target: ListedUser) {
@@ -111,7 +129,9 @@ export function UsersSettings() {
                     <td>{target.roles.map(role => <span className="status-pill" key={role} title={role}>{roleLabel(role)}</span>)}</td>
                     <td>{target.otpEnabled ? "Enabled" : "Not enabled"}</td>
                     <td>{target.createdAt.slice(0, 10)}</td>
-                    <td>{confirmId === target.id ? <div className="settings-danger">
+                    <td>{editingId === target.id ? <EditRoles target={target} availableRoles={availableRoles} actorRoles={user?.roles} pending={pending}
+                        onSave={(roles, confirmPassword) => saveRoles(target, roles, confirmPassword)} onCancel={() => setEditingId(null)} />
+                    : confirmId === target.id ? <div className="settings-danger">
                         <p id={`delete-user-${target.id}`}>Delete {target.username}? This also signs them out of all sessions.</p>
                         <div className="form-field"><label htmlFor={`delete-password-${target.id}`}>Your current password</label>
                             <input id={`delete-password-${target.id}`} name="currentPassword" type="password" autoComplete="current-password" required maxLength={256} value={deletePassword} disabled={pending} onChange={event => setDeletePassword(event.target.value)} /></div>
@@ -120,8 +140,11 @@ export function UsersSettings() {
                             <button type="button" className="settings-button secondary" disabled={pending} onClick={() => { setConfirmId(null); setDeletePassword(""); }}>Cancel</button>
                         </div>
                     </div> : <>
+                        <button type="button" className="settings-button secondary" aria-label={`Edit roles of ${target.username}`} aria-describedby={editReason(target) ? `locked-user-${target.id}` : undefined}
+                            disabled={pending || !!editReason(target)} onClick={() => { setEditingId(target.id); setConfirmId(null); }}>Edit roles</button>
+                        {editReason(target) && <p id={`locked-user-${target.id}`} hidden>{editReason(target)}</p>}
                         <button type="button" className="settings-button settings-danger" aria-label={`Delete ${target.username}`} aria-describedby={protectedReason(target) ? `protected-user-${target.id}` : undefined}
-                            disabled={pending || !!protectedReason(target)} onClick={() => { setConfirmId(target.id); setDeletePassword(""); }}>Delete</button>
+                            disabled={pending || !!protectedReason(target)} onClick={() => { setConfirmId(target.id); setEditingId(null); setDeletePassword(""); }}>Delete</button>
                         {protectedReason(target) && <p id={`protected-user-${target.id}`}>{protectedReason(target)}</p>}
                     </>}</td>
                 </tr>)}</tbody>
@@ -149,4 +172,41 @@ export function UsersSettings() {
         {error && <p className="settings-feedback" role="alert">{error}</p>}
         {success && <p className="settings-feedback success" role="status">{success}</p>}
     </section>;
+}
+
+/** The inline role editor of one user row: the complete new role list plus the actor's password. */
+function EditRoles({target, availableRoles, actorRoles, pending, onSave, onCancel}: {
+    target: ListedUser;
+    availableRoles: string[];
+    actorRoles: string[] | undefined;
+    pending: boolean;
+    onSave: (roles: string[], currentPassword: string) => void;
+    onCancel: () => void;
+}) {
+    const [roles, setRoles] = useState(target.roles);
+    const [currentPassword, setCurrentPassword] = useState("");
+    const promotesToMfa = requiresMfa(roles) && !target.otpEnabled;
+
+    function submit(event: FormEvent<HTMLFormElement>) {
+        event.preventDefault();
+        if (currentPassword) onSave(roles, currentPassword);
+    }
+
+    return <form className="settings-form" aria-label={`Roles of ${target.username}`} onSubmit={submit}>
+        <fieldset className="form-field role-picker" disabled={pending}>
+            <legend>Roles of {target.username}</legend>
+            <div className="role-options">{availableRoles.map(role => <label className="role-option" key={role}>
+                <input type="checkbox" checked={roles.includes(role)} disabled={!canGrantRole(actorRoles, role)}
+                    onChange={event => setRoles(current => event.target.checked ? [...current, role] : current.filter(selected => selected !== role))} />
+                <span>{roleLabel(role)}</span>
+            </label>)}</div>
+            {promotesToMfa && <p>{target.username} sets up two-factor authentication at the next sign-in and is signed out until then.</p>}
+        </fieldset>
+        <div className="form-field"><label htmlFor={`roles-password-${target.id}`}>Your current password</label>
+            <input id={`roles-password-${target.id}`} type="password" autoComplete="current-password" required maxLength={256} value={currentPassword} disabled={pending} onChange={event => setCurrentPassword(event.target.value)} /></div>
+        <div className="settings-actions">
+            <button type="submit" className="settings-button" disabled={pending || !currentPassword}>Save roles</button>
+            <button type="button" className="settings-button secondary" disabled={pending} onClick={onCancel}>Cancel</button>
+        </div>
+    </form>;
 }

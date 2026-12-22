@@ -293,4 +293,39 @@ describe("Users settings", () => {
         }
         expect(disabled(row("app-user").getByRole("button", {name: "Delete app-user"}))).toBe(false);
     });
+
+    it("edits another user's roles inline with the actor password, locking what the actor may not change", async () => {
+        const fetch = mockApi((url, init) => init.method === "PUT" ? envelope({user: {id: 4, username: "app-user", roles: ["custom-role"]}}) : undefined);
+        mount();
+        await screen.findByRole("table", {name: "Users"});
+        for (const name of ["primary-owner", "current-admin", "other-admin"]) {
+            expect(disabled(row(name).getByRole("button", {name: `Edit roles of ${name}`}))).toBe(true);
+        }
+
+        fireEvent.click(row("app-user").getByRole("button", {name: "Edit roles of app-user"}));
+        const editor = within(screen.getByRole("form", {name: "Roles of app-user"}));
+        expect((editor.getByRole("checkbox", {name: "Editor"}) as HTMLInputElement).checked).toBe(true);
+        expect(disabled(editor.getByRole("checkbox", {name: "Administrator"}))).toBe(true);
+        fireEvent.click(editor.getByRole("checkbox", {name: "Editor"}));
+        fireEvent.click(editor.getByRole("checkbox", {name: "Custom role"}));
+        expect(disabled(editor.getByRole("button", {name: "Save roles"}))).toBe(true);
+        fireEvent.change(editor.getByLabelText("Your current password"), {target: {value: "actor-password-123"}});
+        fireEvent.click(editor.getByRole("button", {name: "Save roles"}));
+
+        await screen.findByText("Roles of app-user updated.");
+        const request = fetch.mock.calls.find(([, init]) => init?.method === "PUT")!;
+        expect(String(request[0])).toBe("/api/users/4/roles");
+        expect(JSON.parse(String(request[1]?.body))).toEqual({roles: ["custom-role"], currentPassword: "actor-password-123"});
+        expect(screen.queryByRole("form", {name: "Roles of app-user"})).toBeNull();
+    });
+
+    it("warns an owner that promoting a user without MFA signs them out until they enroll", async () => {
+        mockApi();
+        mount(["owner"], 1);
+        await screen.findByRole("table", {name: "Users"});
+        fireEvent.click(row("app-user").getByRole("button", {name: "Edit roles of app-user"}));
+        const editor = within(screen.getByRole("form", {name: "Roles of app-user"}));
+        fireEvent.click(editor.getByRole("checkbox", {name: "Administrator"}));
+        expect(editor.getByText(/two-factor authentication at the next sign-in/)).toBeTruthy();
+    });
 });

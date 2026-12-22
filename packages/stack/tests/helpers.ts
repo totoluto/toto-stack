@@ -60,6 +60,12 @@ export async function postJson(agent: Agent, url: string, body?: object) {
     return agent.post(url).set("X-CSRF-Token", token).send(body ?? {});
 }
 
+// PUTs JSON with a freshly fetched CSRF token.
+export async function putJson(agent: Agent, url: string, body?: object) {
+    const token = await csrf(agent);
+    return agent.put(url).set("X-CSRF-Token", token).send(body ?? {});
+}
+
 // DELETEs optional JSON with a freshly fetched CSRF token.
 export async function del(agent: Agent, url: string, body?: object) {
     const token = await csrf(agent);

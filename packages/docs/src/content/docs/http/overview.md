@@ -14,7 +14,7 @@ All framework and scaffolded app endpoints are mounted under `/api`.
 
 Framework security behavior ships with the package. Template routes belong to the generated app: apps may change or remove them, in which case the paths below need not exist. Framework routes mount before app routes; do not reuse their paths.
 
-Start with the conventions below before using an endpoint. Body schemas live in [validation.ts](https://github.com/totoluto/toto-stack/blob/master/packages/stack/src/libs/security/validation.ts); `createUserSchema` and `sendNotificationSchema` are also exported for app code.
+Start with the conventions below before using an endpoint. Body schemas live in [validation.ts](https://github.com/totoluto/toto-stack/blob/master/packages/stack/src/libs/security/validation.ts); `createUserSchema`, `updateUserRolesSchema` and `sendNotificationSchema` are also exported for app code.
 
 ## Conventions
 
@@ -126,7 +126,8 @@ type WebResponse<T> = {
 | `INVALID_USER_ID` | 400 | |
 | `USER_NOT_FOUND` | 404 | |
 | `CANNOT_DELETE_SELF` | 400 | |
-| `USER_PROTECTED` | 403 | Owners can't be deleted; admins can't delete admins. |
+| `CANNOT_CHANGE_OWN_ROLES` | 400 | |
+| `USER_PROTECTED` | 403 | Owners can't be deleted or have their roles changed; admins can't delete or change admins. |
 | `NO_HANDLERS` | 503 | The scaffolded app's `POST /api/notifications/send` with no handler configured. |
 | `UNKNOWN_HANDLER` | 400 | `handlers` names an unknown id; `details.unknown` lists them. |
 | `DELIVERY_FAILED` | 502 | Every targeted handler failed; `details.results` has the per-handler flags. |
