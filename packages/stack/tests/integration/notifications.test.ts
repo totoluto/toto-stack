@@ -1,5 +1,6 @@
-import {expect, it} from "vitest";
+import {expect, it, vi} from "vitest";
 import type {NotificationPayload} from "toto-stack";
+import {Logger} from "@server/libs/Logger";
 import {agentFor, completeSetup, del, postJson} from "../helpers";
 import {createRealServer, describeDb, useDatabase} from "./support";
 
@@ -46,5 +47,27 @@ describeDb("notification channels on MariaDB", () => {
 
         expect((await del(owner, `/api/users/${bob.id}`, {currentPassword: "owner-password-123"})).status).toBe(200);
         expect((await channels()).map(row => row.userId)).toEqual([null]);
+    });
+
+    it("records the status of a channel that gets several notifications at once", async () => {
+        const {app, server} = await createRealServer(db.prisma(), {
+            security: {otpEncryptionKey: KEY},
+            notifications: {
+                events: {"monitor.down": {label: "Monitor down"}},
+                channelTypes: () => ({memory: {label: "Memory", fields: [], createHandler: () => ({send: async () => undefined})}}),
+            },
+        });
+        const owner = agentFor(app);
+        await completeSetup(owner, "owner", "owner-password-123");
+        await postJson(owner, "/api/notifications/channels", {scope: "shared", type: "memory", name: "Ops", settings: {}, events: [{event: "monitor.down", minLevel: null}]});
+        const warn = vi.spyOn(Logger.prototype, "warn");
+
+        // Like a host going down: every monitor on it reports at the same moment.
+        const results = await Promise.all(Array.from({length: 8}, (_, i) =>
+            server.services.notificationService.notify("monitor.down", {title: `monitor ${i} is down`, message: "m"})));
+
+        expect(results.every(result => result.delivered === 1)).toBe(true);
+        expect(warn.mock.calls.filter(([message]) => String(message).startsWith("Could not record"))).toEqual([]);
+        warn.mockRestore();
     });
 });
