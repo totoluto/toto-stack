@@ -1,3 +1,5 @@
+import {lookup} from "node:dns/promises";
+import {BlockList, isIP} from "node:net";
 import type {NotificationHandlerOptions} from "@server/libs/notifications/types";
 
 export const DEFAULT_NOTIFICATION_TIMEOUT_MS = 5_000;
@@ -19,13 +21,47 @@ export function requireHttpUrl(value: unknown, label: string): URL {
     return url;
 }
 
-export function resolveTimeout(options: NotificationHandlerOptions | undefined, label: string): number {
+export type HttpOptions = {readonly timeoutMs: number; readonly publicOnly: boolean};
+
+export function resolveHttpOptions(options: NotificationHandlerOptions | undefined, label: string): HttpOptions {
     const timeoutMs = options?.timeoutMs ?? DEFAULT_NOTIFICATION_TIMEOUT_MS;
     if (!Number.isFinite(timeoutMs) || timeoutMs <= 0) {
         throw new TypeError(`${label}: timeoutMs must be a positive number (got ${String(timeoutMs)}).`);
     }
 
-    return timeoutMs;
+    return {timeoutMs, publicOnly: options?.publicOnly ?? false};
+}
+
+/** Loopback, private, shared (CGNAT), link-local, multicast and reserved ranges. */
+const NON_PUBLIC = new BlockList();
+for (const [network, prefix] of [
+    ["0.0.0.0", 8], ["10.0.0.0", 8], ["100.64.0.0", 10], ["127.0.0.0", 8], ["169.254.0.0", 16],
+    ["172.16.0.0", 12], ["192.0.0.0", 24], ["192.168.0.0", 16], ["198.18.0.0", 15], ["224.0.0.0", 3],
+] as const) {
+    NON_PUBLIC.addSubnet(network, prefix, "ipv4");
+}
+for (const [network, prefix] of [
+    ["::", 127], ["::ffff:0:0", 96], ["64:ff9b::", 96], ["fc00::", 7], ["fe80::", 10], ["ff00::", 8],
+] as const) {
+    NON_PUBLIC.addSubnet(network, prefix, "ipv6");
+}
+
+/**
+ * Rejects when the URL's host is or resolves to a non-public address.
+ * shortcut: the address is checked before fetch resolves it again, so a DNS
+ * answer that changes in between (rebinding) slips through; pin the checked
+ * address in a custom dispatcher if personal channels must be airtight.
+ */
+export async function assertPublicHost(url: URL, label: string): Promise<void> {
+    const host = url.hostname.replace(/^\[|\]$/g, "");
+    const addresses = isIP(host) ? [host] : (await lookup(host, {all: true, verbatim: true}).catch(() => [])).map(entry => entry.address);
+    if (addresses.length === 0) {
+        throw new Error(`${label}: ${host} could not be resolved`);
+    }
+
+    if (addresses.some(address => NON_PUBLIC.check(address, isIP(address) === 6 ? "ipv6" : "ipv4"))) {
+        throw new Error(`${label}: ${host} is not a public address, and personal channels can't reach the local network`);
+    }
 }
 
 /**
@@ -34,12 +70,16 @@ export function resolveTimeout(options: NotificationHandlerOptions | undefined, 
  * never return it to clients. `label` must not contain secrets (the URL of
  * some services embeds a token, so it is never part of the message).
  */
-export async function postJson(url: URL, body: unknown, timeoutMs: number, label: string): Promise<void> {
+export async function postJson(url: URL, body: unknown, {timeoutMs, publicOnly}: HttpOptions, label: string, headers: Record<string, string> = {}): Promise<void> {
+    if (publicOnly) {
+        await assertPublicHost(url, label);
+    }
+
     let response: Response;
     try {
         response = await fetch(url, {
             method: "POST",
-            headers: {"Content-Type": "application/json"},
+            headers: {"Content-Type": "application/json", ...headers},
             body: JSON.stringify(body),
             signal: AbortSignal.timeout(timeoutMs),
             redirect: "error",
@@ -84,6 +124,12 @@ export function metadataEntries(metadata: Record<string, unknown> | undefined): 
     return Object.entries(metadata ?? {})
         .filter(([key]) => key !== "color")
         .map(([key, value]) => [key, formatValue(value)]);
+}
+
+/** The message followed by one "key: value" line per metadata entry, for plain-text services. */
+export function plainMessage(payload: {message: string; metadata?: Record<string, unknown>}): string {
+    const entries = metadataEntries(payload.metadata);
+    return entries.length > 0 ? `${payload.message}\n\n${entries.map(([key, value]) => `${key}: ${value}`).join("\n")}` : payload.message;
 }
 
 /** Accent colour from `metadata.color` ("#rrggbb"), else the default. */

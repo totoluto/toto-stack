@@ -3,10 +3,7 @@ import type {EmailService} from "@server/libs/services/EmailService";
 import {metadataEntries} from "@server/libs/notifications/handlers/http";
 import {escapeHtml} from "@server/libs/utils/html";
 
-/**
- * Emails the notification through the stack's EmailService. Register it with
- * the factory form: `handlers: deps => ({ops: new EmailHandler(deps.emailService, "ops@example.com")})`.
- */
+/** Emails the notification through the stack's EmailService. */
 export class EmailHandler implements NotificationHandler {
     private readonly recipients: string[];
 

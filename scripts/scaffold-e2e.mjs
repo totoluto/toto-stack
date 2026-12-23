@@ -18,7 +18,7 @@
 //   - `prisma migrate deploy`, then `NODE_ENV=production node dist/server.js`
 //   - /api/health, / and /dashboard answer 200 (the SPA is served)
 //   - the template's routes (server/routes) are mounted: /api/status 200,
-//     /api/users and /api/notifications/handlers 401
+//     /api/users and /api/notifications 401
 //   - setup refuses a missing or wrong setup token and accepts the right one
 //   - SIGTERM ends the process cleanly (exit 0) within 10 s
 // With --docker (and a working `docker`): `docker build` of the app's
@@ -249,8 +249,8 @@ async function productionBoot(appDir, inApp) {
             const problems = [];
             const status = await fetch(`${base}/api/status`);
             if (status.status !== 200) problems.push(`GET /api/status: ${status.status}`);
-            // Admin-only: mounted means 401 UNAUTHORIZED, not 404.
-            for (const route of ["/api/users", "/api/notifications/handlers"]) {
+            // Signed-in only: mounted means 401 UNAUTHORIZED, not 404.
+            for (const route of ["/api/users", "/api/notifications"]) {
                 const res = await fetch(`${base}${route}`);
                 const body = await res.json().catch(() => null);
                 if (res.status !== 401 || body?.code !== "UNAUTHORIZED") problems.push(`GET ${route}: ${res.status} ${JSON.stringify(body)}`);

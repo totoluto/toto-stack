@@ -96,7 +96,7 @@ The three entries share one module instance, so `Role` from `toto-stack` and fro
 
 ## Generated settings UI
 
-The generated app's `/admin/settings` supports `?section=account`, `security`, `users`, `notifications`, and `service`. Users and notifications sections are for admins and owners. The UI changes account credentials and MFA, manages eligible users, sends to explicitly chosen notification handlers, and performs on-demand readiness checks. It does not edit server configuration or list sessions.
+The generated app's `/admin/settings` supports `?section=account`, `security`, `users`, `notifications`, and `service`. The users section is for admins and owners. The UI changes account credentials and MFA, manages eligible users, lets every user manage their notification channels (admins also the shared ones; a confirmation link opens it with `&confirm=<token>`), and performs on-demand readiness checks. It does not edit server configuration or list sessions.
 
 The readiness endpoint `/api/health` returns a plain object, **not** the normal response envelope. Use native `fetch` and check its HTTP status when consuming it; do not expect `apiFetch` to return readiness data. A 503 is a degraded check, not success.
 

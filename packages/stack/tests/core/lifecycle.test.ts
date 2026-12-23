@@ -314,7 +314,7 @@ describe("built-in routes (M10/M11)", () => {
         const {createServer} = await import("toto-stack");
         const app = await createServer({prisma: fakePrisma, logger: {patchConsole: false}}).createApp();
 
-        for (const path of ["/api/notifications/handlers", "/api/status"]) {
+        for (const path of ["/api/status"]) {
             const res = await request(app).get(path);
             expect(res.status).toBe(404);
             expect(res.body.code).toBe("NOT_FOUND");
@@ -325,12 +325,13 @@ describe("built-in routes (M10/M11)", () => {
         expect(users.status).toBe(401);
         expect(users.body.code).toBe("UNAUTHORIZED");
         expect((await request(app).get("/api/auth/me")).body.data.authState).toBe("setup");
+        expect((await request(app).get("/api/notifications")).status).toBe(401);
         // Mounted: an invalid API key is a 401, not a 404.
         expect((await request(app).delete("/api/account/api-key").set("Authorization", "Bearer toto_invalid")).status).toBe(401);
     });
 
-    it("mounts app routes after the built-ins (the template's notifications and status)", async () => {
-        const server = makeServer({notifications: {handlers: {ops: {send: async () => undefined}}}});
+    it("mounts app routes after the built-ins (the template's status)", async () => {
+        const server = makeServer({notifications: {events: {"deploy.done": {label: "Deploy finished"}}}});
         const app = await server.createApp();
         const {userService} = server.services;
         const boss = await userService.createUser("boss", "a-long-password", ["owner"]);
@@ -339,7 +340,7 @@ describe("built-in routes (M10/M11)", () => {
         const asOwner = (path: string) => request(app).get(path).set("Authorization", `Bearer ${apiKey}`);
 
         expect((await asOwner("/api/users")).body.data.users).toEqual([expect.objectContaining({username: "boss", roles: ["owner"]})]);
-        expect((await asOwner("/api/notifications/handlers")).body.data.handlers).toEqual(["ops"]);
+        expect((await asOwner("/api/notifications")).body.data.events).toEqual([{key: "deploy.done", label: "Deploy finished", levels: []}]);
         expect((await request(app).get("/api/status")).status).toBe(200);
     });
 });

@@ -14,11 +14,12 @@ import {notFoundHandler, sendError} from "@server/libs/ErrorHandler";
 import {ErrorCode} from "@shared/errorCodes";
 import type {FrontendConfig} from "@server/libs/config/StackConfig";
 import {UsersRoute} from "@server/routes/api/user/UsersRoute";
+import {NotificationsRoute} from "@server/routes/api/notifications/NotificationsRoute";
 
 /**
  * The built-in session-based API routes: the sign-in flow (/auth), the
- * signed-in user's own credentials (/account), and user management (/users).
- * Notifications, status and other app APIs are passed in `routes`.
+ * signed-in user's own credentials (/account), user management (/users) and
+ * notification channels (/notifications). App APIs are passed in `routes`.
  */
 function builtinRoutes(s: StackServices): BaseRoute[] {
     const devices = new LoginDeviceTrust(s.config);
@@ -31,6 +32,7 @@ function builtinRoutes(s: StackServices): BaseRoute[] {
         new SetupRoute(s.setupService, s.authRateLimiter, s.mfaService, s.userService, s.sessionService, devices),
         new AccountRoute(s.authService, s.userService, s.mfaService, s.authRateLimiter),
         new UsersRoute(s.userService, s.authRateLimiter, s.config.roles),
+        new NotificationsRoute(s.notificationChannelService, s.authRateLimiter),
     ];
 }
 

@@ -233,10 +233,10 @@ State-changing requests (`POST`, `PUT`, `PATCH`, `DELETE`) under `/api` need an 
 - **Who has MFA.** It is mandatory for owners and admins (`requiresMfa` in `toto-stack/shared`) and optional for other users. An owner or admin without MFA gets `mfa-setup` after the password step and is signed in only after enrolling through `POST /api/auth/login/enroll`; until then, their sessions and API keys don't authenticate, also when a user is promoted outside the API. They can't turn MFA off (`403 MFA_REQUIRED`).
 - **Enrollment at first sign-in is password-gated.** Whoever knows the password of an owner or admin who hasn't enrolled yet can enroll their own authenticator. Give new admins a strong initial password over a trusted channel and have them sign in promptly.
 
-**Encryption at rest (optional).** With `OTP_ENCRYPTION_KEY` (32 random bytes, hex or base64), TOTP secrets are stored as `enc:v1:<iv>.<tag>.<ciphertext>`, using AES-256-GCM with a random 96-bit IV, a 128-bit tag and associated data.
+**Encryption at rest.** With `OTP_ENCRYPTION_KEY` (32 random bytes, hex or base64), TOTP secrets and notification channel settings (webhook URLs, bot tokens) are stored as `enc:v1:<iv>.<tag>.<ciphertext>`, using AES-256-GCM with a random 96-bit IV, a 128-bit tag and associated data per column. Notification channels require the key; TOTP secrets don't.
 - Plaintext secrets stored before a key was set keep working and are encrypted on their next successful use.
 - **What it protects:** TOTP secrets in database dumps, backups and SQL-read bugs, as long as the environment isn't leaked too. It doesn't help an attacker who has both.
-- **Losing or changing the key disables MFA login for every enrolled user**, and they must re-enroll. A sealed value without a key fails loudly instead of being treated as plaintext. Back the key up with your other secrets.
+- **Losing or changing the key disables MFA login for every enrolled user**, and they must re-enroll. Notification channels then fail with an error until their settings are entered again. A sealed value without a key fails loudly instead of being treated as plaintext. Back the key up with your other secrets.
 - Key rotation is not supported.
 
 ## Authorization
@@ -314,10 +314,15 @@ All instances must share the same `SESSION_SECRET` (cookie signatures, anonymous
 
 ## Logging and errors
 
+**Notification channels.** Users point the server at destinations of their choice, so personal channels are limited:
+- URLs of personal channels must resolve to public addresses. Loopback, private, link-local, CGNAT and other reserved ranges are refused when the channel is saved and again before every request; redirects aren't followed. Shared channels, managed by admins, may use the local network (ntfy, Gotify or Home Assistant on the LAN). A DNS answer that changes between that check and the request isn't caught.
+- Email channels receive nothing until the address is confirmed through a link that works only for the signed-in owner of the channel, so the app can't be used to mail strangers. Test sends and confirmation emails are limited to 10 per user in 10 minutes.
+- A channel turns itself off after 10 failed deliveries in a row.
+
 **Logs:**
 - No passwords, password hashes, session ids, CSRF tokens, API keys or TOTP secrets are logged. The generated setup token is written to stderr directly, not to the logger.
 - Rate-limit logs contain hashed account keys.
-- Notification failures (which can contain remote response text) are logged server-side by the notification service. The template's notification route returns only each handler's ok flag, never the error.
+- Notification failures are logged server-side and stored on the channel (`lastError`, at most 300 characters), which only the channel's managers see. They can contain the remote service's response text, never the channel's URL or token.
 - Every request has a random `X-Request-Id`, never taken from the client, which is included in JSON logs.
 
 **Errors:**

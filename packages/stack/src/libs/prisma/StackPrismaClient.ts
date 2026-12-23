@@ -1,7 +1,8 @@
 /**
  * Structural types for the subset of a generated Prisma client that
  * toto-stack calls. Any client generated from a schema containing the
- * stack's base models (User, UserRole, Role, Session, SetupLock) satisfies it -
+ * stack's base models (User, UserRole, Role, Session, SetupLock,
+ * NotificationChannel) satisfies it -
  * including `$extends(...)` clients and the in-memory fake used in tests.
  * Apps may add columns/models; they are preserved at runtime.
  *
@@ -80,6 +81,39 @@ export const ACCOUNT_SESSION_SELECT = {
     id: true, ipAddress: true, userAgent: true, createdAt: true, lastSeenAt: true, expiresAt: true,
 } as const;
 export type StackAccountSessionRow = Pick<StackSessionRow, keyof typeof ACCOUNT_SESSION_SELECT>;
+
+/** A NotificationChannel row. `userId` null marks a shared channel. */
+export type StackNotificationChannelRow = {
+    id: number;
+    userId: number | null;
+    type: string;
+    name: string;
+    /** The settings as sealed JSON ("enc:v1:..."). */
+    settings: string;
+    /** NotificationSubscription[] */
+    events: unknown;
+    enabled: boolean;
+    verifiedAt: Date | null;
+    failures: number;
+    lastDeliveredAt: Date | null;
+    lastError: string | null;
+    createdAt: Date;
+    updatedAt: Date;
+};
+
+type NotificationChannelWrite = {
+    type: string;
+    name: string;
+    settings: string;
+    events: {event: string; minLevel: string | null}[];
+    enabled: boolean;
+    verifiedAt: Date | null;
+    failures: number;
+    lastDeliveredAt: Date | null;
+    lastError: string | null;
+};
+
+type NotificationChannelOwner = {userId: number | null} | {userId: {in: number[]}};
 
 /** A JSON object as stored in the Session.data column. */
 export type StackJsonObject = {[key: string]: StackJsonValue};
@@ -178,6 +212,14 @@ export interface StackPrismaClient {
         create(args: {data: SessionWrite & {id: string; createdAt: Date}}): Promise<unknown>;
         updateMany(args: {where: {id: string}; data: Partial<SessionWrite>}): Promise<{count: number}>;
         deleteMany(args: {where: SessionWhere}): Promise<{count: number}>;
+    };
+    notificationChannel: {
+        findMany(args: {where: {enabled?: boolean; OR: NotificationChannelOwner[]}; orderBy: {id: "asc"}}): Promise<StackNotificationChannelRow[]>;
+        findUnique(args: {where: {id: number}}): Promise<StackNotificationChannelRow | null>;
+        count(args: {where: {userId: number | null}}): Promise<number>;
+        create(args: {data: Pick<NotificationChannelWrite, "type" | "name" | "settings" | "events" | "enabled"> & {userId: number | null}}): Promise<StackNotificationChannelRow>;
+        update(args: {where: {id: number}; data: Partial<NotificationChannelWrite>}): Promise<StackNotificationChannelRow>;
+        delete(args: {where: {id: number}}): Promise<unknown>;
     };
     $queryRaw(query: TemplateStringsArray, ...values: unknown[]): Promise<unknown>;
     /** Interactive transaction (first-owner setup, replacing a user's roles). */

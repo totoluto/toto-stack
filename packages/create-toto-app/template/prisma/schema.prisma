@@ -14,22 +14,23 @@ datasource db {
 }
 
 model User {
-  id              Int        @id @default(autoincrement())
-  username        String     @unique
+  id                   Int                   @id @default(autoincrement())
+  username             String                @unique
   /// Argon2id PHC string ($argon2id$v=19$m=...,t=...,p=...$salt$hash); rehashed on login when the configured parameters change
-  password        String
-  createdAt       DateTime   @default(now())
-  updatedAt       DateTime   @updatedAt
+  password             String
+  createdAt            DateTime              @default(now())
+  updatedAt            DateTime              @updatedAt
   /// SHA-256 of the user's API key; null until the user issues one
-  apiKey          String?    @unique
+  apiKey               String?               @unique
   /// Base32 TOTP secret, or "enc:v1:..." when OTP_ENCRYPTION_KEY is set
-  otpSecret       String?
-  otpEnabled      Boolean    @default(false)
+  otpSecret            String?
+  otpEnabled           Boolean               @default(false)
   /// Last accepted TOTP time step (replay protection)
-  otpLastUsedStep Int?
-  roles           UserRole[]
-  sessions        Session[]
-  setupLock       SetupLock?
+  otpLastUsedStep      Int?
+  roles                UserRole[]
+  sessions             Session[]
+  setupLock            SetupLock?
+  notificationChannels NotificationChannel[]
 }
 
 model UserRole {
@@ -76,4 +77,30 @@ model SetupLock {
   userId    Int      @unique
   user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
   createdAt DateTime @default(now())
+}
+
+/// A destination for notifications: a user's own (userId set) or shared
+/// (userId null, managed by admins). Removed with its user.
+model NotificationChannel {
+  id              Int       @id @default(autoincrement())
+  userId          Int?
+  user            User?     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  /// Channel type key, e.g. "discord"
+  type            String    @db.VarChar(32)
+  name            String    @db.VarChar(100)
+  /// The type's settings as JSON, sealed with OTP_ENCRYPTION_KEY ("enc:v1:...")
+  settings        String    @db.Text
+  /// Subscribed events: [{event, minLevel}]
+  events          Json
+  enabled         Boolean   @default(true)
+  /// Email channels: when the address was confirmed (null: nothing is sent)
+  verifiedAt      DateTime?
+  /// Failed deliveries in a row; the channel turns off at 10
+  failures        Int       @default(0)
+  lastDeliveredAt DateTime?
+  lastError       String?   @db.VarChar(300)
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+
+  @@index([userId])
 }

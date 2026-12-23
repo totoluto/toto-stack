@@ -89,12 +89,20 @@ export const ErrorCode = {
     /** 403: owners can't be deleted or have their roles changed; admins can't delete or change admins. */
     USER_PROTECTED: "USER_PROTECTED",
 
-    // Notifications (the template's POST /api/notifications/send)
-    /** 503: no notification handler is configured. */
-    NO_HANDLERS: "NO_HANDLERS",
-    /** 400: `handlers` names an unknown handler id; `details.unknown` lists them. */
-    UNKNOWN_HANDLER: "UNKNOWN_HANDLER",
-    /** 502: every targeted handler failed; `details.results` has the per-handler ok flags. */
+    // Notifications (/api/notifications)
+    /** 503: OTP_ENCRYPTION_KEY is not set, so channels can't be stored. */
+    NOTIFICATIONS_NOT_READY: "NOTIFICATIONS_NOT_READY",
+    /** 404: no such channel, or not one the user may manage. */
+    CHANNEL_NOT_FOUND: "CHANNEL_NOT_FOUND",
+    /** 409: the user (or the shared channels) already has the maximum number of channels. */
+    CHANNEL_LIMIT: "CHANNEL_LIMIT",
+    /** 400: unknown channel type, event or level, or invalid settings (the message says which). */
+    INVALID_CHANNEL: "INVALID_CHANNEL",
+    /** 409: the email channel's address isn't confirmed yet. */
+    CHANNEL_UNCONFIRMED: "CHANNEL_UNCONFIRMED",
+    /** 400: the confirmation link is malformed, expired or for another address. */
+    INVALID_CONFIRMATION: "INVALID_CONFIRMATION",
+    /** 502: the test notification could not be delivered; the channel's lastError says why. */
     DELIVERY_FAILED: "DELIVERY_FAILED",
 
     // Client side (never sent by the server)

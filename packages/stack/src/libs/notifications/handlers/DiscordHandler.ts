@@ -1,14 +1,14 @@
 import {NotificationHandler, NotificationHandlerOptions, NotificationPayload} from "@server/libs/notifications/types";
-import {accentColor, metadataEntries, postJson, requireHttpUrl, resolveTimeout, truncate} from "@server/libs/notifications/handlers/http";
+import {accentColor, metadataEntries, postJson, requireHttpUrl, resolveHttpOptions, truncate, type HttpOptions} from "@server/libs/notifications/handlers/http";
 
 /** Posts an embed to a Discord channel webhook. */
 export class DiscordHandler implements NotificationHandler {
     private readonly url: URL;
-    private readonly timeoutMs: number;
+    private readonly http: HttpOptions;
 
     constructor(webhookUrl: string, options?: NotificationHandlerOptions) {
         this.url = requireHttpUrl(webhookUrl, "Discord webhook URL");
-        this.timeoutMs = resolveTimeout(options, "DiscordHandler");
+        this.http = resolveHttpOptions(options, "DiscordHandler");
     }
 
     async send(payload: NotificationPayload): Promise<void> {
@@ -31,6 +31,6 @@ export class DiscordHandler implements NotificationHandler {
             ],
         };
 
-        await postJson(this.url, body, this.timeoutMs, "Discord webhook");
+        await postJson(this.url, body, this.http, "Discord webhook");
     }
 }

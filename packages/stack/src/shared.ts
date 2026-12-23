@@ -4,4 +4,5 @@
 export * from "@shared/roles";
 export * from "@shared/types/user";
 export * from "@shared/types/web";
+export * from "@shared/types/notifications";
 export * from "@shared/errorCodes";

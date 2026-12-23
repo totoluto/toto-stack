@@ -24,15 +24,15 @@ The server entry is ESM-only and requires Node.js 22.22.0+. Import browser code 
 
 ## Built-in versus application routes
 
-The package mounts `/api/auth/*`, `/api/account/*`, `/api/users`, and `/api/health`. They are mounted before custom API routes, so an application route cannot override them.
+The package mounts `/api/auth/*`, `/api/account/*`, `/api/users`, `/api/notifications`, and `/api/health`. They are mounted before custom API routes, so an application route cannot override them.
 
-The scaffolder copies only the additional **notifications** and **status** route implementations into `server/routes`. They are yours to edit or remove. Notifications are an admin/owner API over configured handlers; `/api/status` is public liveness without a database check. `/api/health` is built-in readiness that checks the database.
+The scaffolder copies only the additional **status** route into `server/routes`. It is yours to edit or remove: `/api/status` is public liveness without a database check. `/api/health` is built-in readiness that checks the database.
 
 See the [HTTP reference](/toto-stack/http/overview/) for request and response contracts and [Routes](/toto-stack/guides/routes/) for extension patterns. The [generated TypeScript API](/toto-stack/api/) documents exported signatures, not deployment or security procedures.
 
 ## Database contract
 
-Your Prisma client must include `User`, `Role`, `UserRole`, `Session`, and `SetupLock`. Copy these from `toto-stack/prisma/base.prisma`; add application columns, relations, and models without renaming or removing required fields. When a model references `User`, add the corresponding back-relation to `User` too.
+Your Prisma client must include `User`, `Role`, `UserRole`, `Session`, `SetupLock`, and `NotificationChannel`. Copy these from `toto-stack/prisma/base.prisma`; add application columns, relations, and models without renaming or removing required fields. When a model references `User`, add the corresponding back-relation to `User` too.
 
 Prisma 7 uses the `prisma-client` generator and a driver adapter. MySQL and MariaDB through `@prisma/adapter-mariadb` are the supported databases. The stack accepts structurally compatible clients, including clients extended with `$extends`, through `StackPrismaClient`.
 

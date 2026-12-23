@@ -60,6 +60,21 @@ export type SessionRow = {
     expiresAt: Date;
 };
 export type SetupLockRow = {id: number; userId: number; createdAt: Date};
+export type NotificationChannelRow = {
+    id: number;
+    userId: number | null;
+    type: string;
+    name: string;
+    settings: string;
+    events: unknown;
+    enabled: boolean;
+    verifiedAt: Date | null;
+    failures: number;
+    lastDeliveredAt: Date | null;
+    lastError: string | null;
+    createdAt: Date;
+    updatedAt: Date;
+};
 
 /*
  * Result types list every relation for convenience. At runtime only the
@@ -70,6 +85,7 @@ export type UserResult = UserRow & {roles: UserRoleResult[]; sessions: SessionRo
 export type RoleResult = RoleRow & {users: UserRoleResult[]};
 export type SessionResult = SessionRow & {user: UserResult | null};
 export type SetupLockResult = SetupLockRow & {user: UserResult};
+export type NotificationChannelResult = NotificationChannelRow & {user: UserResult | null};
 
 /** Query arguments: loosely typed here, checked at runtime against what Prisma accepts. */
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -98,11 +114,12 @@ export type FakeTransactionClient = {
     userRole: FakeDelegate<UserRoleResult>;
     session: FakeDelegate<SessionResult>;
     setupLock: FakeDelegate<SetupLockResult>;
+    notificationChannel: FakeDelegate<NotificationChannelResult>;
 };
 
 /* ---------------------------------------------------------------- schema */
 
-type ModelName = "user" | "userRole" | "role" | "session" | "setupLock";
+type ModelName = "user" | "userRole" | "role" | "session" | "setupLock" | "notificationChannel";
 
 type FieldDef = {
     kind: "int" | "string" | "boolean" | "datetime" | "json";
@@ -154,6 +171,7 @@ const MODELS: Record<ModelName, ModelDef> = {
             roles: {model: "userRole", list: true, from: "id", to: "userId"},
             sessions: {model: "session", list: true, from: "id", to: "userId"},
             setupLock: {model: "setupLock", list: false, from: "id", to: "userId"},
+            notificationChannels: {model: "notificationChannel", list: true, from: "id", to: "userId"},
         },
     },
     userRole: {
@@ -209,6 +227,28 @@ const MODELS: Record<ModelName, ModelDef> = {
             user: {model: "user", list: false, from: "userId", to: "id"},
         },
     },
+    notificationChannel: {
+        name: "NotificationChannel",
+        fields: {
+            id: {kind: "int", autoincrement: true},
+            userId: {kind: "int", optional: true},
+            type: {kind: "string", maxLength: 32},
+            name: {kind: "string", maxLength: 100},
+            settings: {kind: "string"},
+            events: {kind: "json"},
+            enabled: {kind: "boolean", default: () => true},
+            verifiedAt: {kind: "datetime", optional: true},
+            failures: {kind: "int", default: () => 0},
+            lastDeliveredAt: {kind: "datetime", optional: true},
+            lastError: {kind: "string", optional: true, maxLength: 300},
+            createdAt: {kind: "datetime", default: now},
+            updatedAt: {kind: "datetime", updatedAt: true},
+        },
+        unique: [["id"]],
+        relations: {
+            user: {model: "user", list: false, from: "userId", to: "id"},
+        },
+    },
 };
 
 /** Foreign keys (all reference `id`, all ON DELETE CASCADE). */
@@ -217,6 +257,7 @@ const FOREIGN_KEYS: {model: ModelName; field: string; references: ModelName; nam
     {model: "userRole", field: "roleId", references: "role", name: "UserRole_roleId_fkey"},
     {model: "session", field: "userId", references: "user", name: "Session_userId_fkey"},
     {model: "setupLock", field: "userId", references: "user", name: "SetupLock_userId_fkey"},
+    {model: "notificationChannel", field: "userId", references: "user", name: "NotificationChannel_userId_fkey"},
 ];
 
 const MODEL_NAMES = Object.keys(MODELS) as ModelName[];
@@ -834,6 +875,7 @@ export function createFakePrisma(options: FakePrismaOptions = {}) {
         userRole: delegate("userRole") as unknown as FakeDelegate<UserRoleResult>,
         session: delegate("session") as unknown as FakeDelegate<SessionResult>,
         setupLock: delegate("setupLock") as unknown as FakeDelegate<SetupLockResult>,
+        notificationChannel: delegate("notificationChannel") as unknown as FakeDelegate<NotificationChannelResult>,
         $transaction,
         async $connect(): Promise<void> {},
         async $disconnect(): Promise<void> {},

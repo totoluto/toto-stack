@@ -7,7 +7,7 @@ import type {StackPrismaClient} from "@server/libs/prisma/StackPrismaClient";
 import type {BaseRoute} from "@server/routes/BaseRoute";
 import type {BackgroundService} from "@server/libs/background/BackgroundService";
 import type {CronJob} from "@server/libs/background/CronService";
-import type {NotificationHandler} from "@server/libs/notifications/types";
+import type {NotificationChannelType, NotificationEventDefinition} from "@server/libs/notifications/types";
 import {BUILTIN_ROLES, Role} from "@shared/roles";
 import {defaultLogLevel, isDevelopmentEnv, isLogLevel, LOG_LEVELS, logFormat, type LogFormat, type LogLevel} from "@server/libs/config/logging";
 import type {RateLimitStore} from "@server/libs/security/RateLimitStore";
@@ -102,10 +102,11 @@ export type SecurityConfig = {
      */
     totpIssuer?: string;
     /**
-     * Key to encrypt TOTP secrets at rest (AES-256-GCM): 32 bytes as 64 hex
-     * characters or base64. Default: `OTP_ENCRYPTION_KEY` env; unset stores
-     * secrets in plaintext. Existing plaintext secrets keep working and are
-     * encrypted on their next use. Losing the key disables every user's MFA login.
+     * Key to encrypt secrets at rest (AES-256-GCM): 32 bytes as 64 hex
+     * characters or base64. Default: `OTP_ENCRYPTION_KEY` env. Unset, TOTP
+     * secrets are stored in plaintext (they are encrypted on their next use
+     * once a key is set) and notification channels can't be added. Losing
+     * the key disables every user's MFA login and every notification channel.
      */
     otpEncryptionKey?: string;
     /**
@@ -164,12 +165,16 @@ export type FrontendConfig = {
     dir: string;
 };
 
-/** Notification handlers keyed by id (the id is used to target a handler). */
-export type NotificationHandlers = Record<string, NotificationHandler>;
-
+/**
+ * Notifications are delivered to channels users and admins set up in the
+ * settings (/api/notifications), never configured in code. The app declares
+ * what it can send and raises it with `notificationService.notify()`.
+ */
 export type NotificationsConfig = {
-    /** Handlers to register, or a factory receiving the stack services (e.g. for EmailHandler). */
-    handlers?: NotificationHandlers | ((services: StackServices) => NotificationHandlers);
+    /** The events the app raises, keyed by event key: `{"monitor.down": {label: "Monitor down"}}`. */
+    events?: Record<string, NotificationEventDefinition>;
+    /** Channel types next to the built-in ones (Discord, Slack, Telegram, email, webhook, ntfy, Gotify), e.g. push. */
+    channelTypes?: (services: StackServices) => Record<string, NotificationChannelType>;
 };
 
 export {isDevelopmentEnv} from "@server/libs/config/logging";

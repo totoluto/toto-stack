@@ -25,11 +25,30 @@ Every release has notes in the package changelogs (`packages/stack/CHANGELOG.md`
 
 | Part of your app | Where it comes from | How it updates |
 |---|---|---|
-| Server framework: auth, sessions, CSRF, rate limits, the built-in routes (`/api/auth`, `/api/account`, `/api/users`, `/api/health`), `toto-stack/client` (`apiFetch`, `UserProvider`, `NavLinkRole`) | the `toto-stack` package | Version bump, as above |
-| Prisma models (`User`, `Role`, `UserRole`, `Session`, `SetupLock`) | **copied** into your `schema.prisma` | Manually; see [Schema changes](#schema-changes) |
-| Client UI (login, MFA and setup screens, layout, styles), `server/index.ts`, the app's routes in `server/routes` (`/api/notifications`, `/api/status`), Dockerfile, compose files, `sample.env`, scripts | **copied** once by `create-toto-app` | Not automatically; port the changes you want |
+| Server framework: auth, sessions, CSRF, rate limits, the built-in routes (`/api/auth`, `/api/account`, `/api/users`, `/api/notifications`, `/api/health`), `toto-stack/client` (`apiFetch`, `UserProvider`, `NavLinkRole`) | the `toto-stack` package | Version bump, as above |
+| Prisma models (`User`, `Role`, `UserRole`, `Session`, `SetupLock`, `NotificationChannel`) | **copied** into your `schema.prisma` | Manually; see [Schema changes](#schema-changes) |
+| Client UI (login, MFA and setup screens, layout, styles), `server/index.ts`, the app's routes in `server/routes` (`/api/status`), Dockerfile, compose files, `sample.env`, scripts | **copied** once by `create-toto-app` | Not automatically; port the changes you want |
 
 To see what changed in the template between two releases, diff `packages/create-toto-app/template` between the two release tags (`create-toto-app@<version>`), e.g. `git diff create-toto-app@0.1.0 create-toto-app@0.2.0 -- packages/create-toto-app/template`. Alternatively, scaffold a throwaway app with the new version (`npm create toto-app@<version> tmp-app`) and compare it with yours.
+
+## Upgrading from 1.x to 2.0
+
+Notifications are now channels that users and admins set up in the settings, instead of handlers configured in code.
+
+1. **Schema:** add the `NotificationChannel` model and the `notificationChannels` back-relation on `User` from `toto-stack/prisma/base.prisma`, then create a migration (the template's `prisma/migrations/1_notification_channels` has the SQL). It only adds a table.
+2. **Set `OTP_ENCRYPTION_KEY`** if you haven't: channel settings are stored encrypted with it, and channels can't be added without it.
+3. **Configuration:** `notifications.handlers` is gone. Declare the events your app sends instead, and recreate the destinations as channels in the UI:
+
+   ```ts
+   createServer({
+       prisma,
+       notifications: {events: {"contact.received": {label: "New contact request"}}},
+   });
+   ```
+
+4. **Sending:** replace `sendToAll(payload)` and `sendToHandlers(ids, payload)` with `notify(event, payload, {users})`. Shared channels get every event they subscribe to; personal channels only when their user is in `users`. `registerHandler`, `listHandlers` and `hasHandler` are gone; a custom destination becomes a channel type (`notifications.channelTypes`). Results are reported per channel (`{channelId, ok}`).
+5. **Routes:** delete `server/routes/NotificationRoute.ts` and its line in `server/routes/index.ts`; `/api/notifications` is built in now. `sendNotificationSchema`, `SendNotificationPayload`, `NotificationHandlers` and the codes `NO_HANDLERS` and `UNKNOWN_HANDLER` are removed.
+6. **Client:** port the template's `NotificationsSettings.tsx`, `NotificationChannelForm.tsx`, the channel styles in `settings.css`, and make the notifications section of `Settings.tsx` visible to every user. Confirmation emails link to `/admin/settings?section=notifications&confirm=<token>`.
 
 ## Upgrading from 1.0 to 1.1
 

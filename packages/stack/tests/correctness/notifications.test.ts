@@ -1,10 +1,8 @@
 import {afterAll, afterEach, beforeAll, describe, expect, it, vi} from "vitest";
 import http from "node:http";
 import type {AddressInfo} from "node:net";
-import {NotificationService} from "@server/libs/services/NotificationService";
-import {DiscordHandler, GenericWebhookHandler, SlackHandler, TelegramHandler} from "@server/libs/notifications";
-import type {NotificationHandler, NotificationPayload} from "@server/libs/notifications";
-import {captureLogs, sleep} from "./support";
+import {DiscordHandler, GenericWebhookHandler, GotifyHandler, NtfyHandler, SlackHandler, TelegramHandler} from "@server/libs/notifications";
+import type {NotificationPayload} from "@server/libs/notifications";
 
 const payload: NotificationPayload = {title: "Deploy", message: "Release 1.2 is live", timestamp: new Date("2026-01-02T03:04:05Z")};
 
@@ -34,73 +32,24 @@ afterAll(async () => {
     await new Promise(resolve => server.close(resolve));
 });
 
-describe("NotificationService", () => {
-    let capture: ReturnType<typeof captureLogs> | undefined;
-    afterEach(() => {
-        capture?.restore();
-        capture = undefined;
+describe("HTTP handlers", () => {
+    it("time out a slow webhook and report remote errors for the server log", async () => {
+        const slow = await new GenericWebhookHandler(`${base}/slow`, {timeoutMs: 150}).send(payload).catch(e => e);
+        expect(slow.message).toBe("Webhook timed out after 150 ms");
+
+        const failed = await new GenericWebhookHandler(`${base}/fail`).send(payload).catch(e => e);
+        expect(failed.message).toBe("Webhook responded with status 500: internal: token=SECRET-REMOTE-DETAIL");
+
+        await new GenericWebhookHandler(`${base}/ok`).send(payload);
+        expect(received.at(-1)).toEqual({path: "/ok", body: {title: "Deploy", message: "Release 1.2 is live", timestamp: "2026-01-02T03:04:05.000Z"}});
     });
 
-    it("reports an empty result with zero handlers", async () => {
-        const result = await new NotificationService().sendToAll(payload);
-        expect(result).toEqual({results: [], delivered: 0, failed: 0});
-    });
+    it("refuse non-public hosts with publicOnly, before any request", async () => {
+        const before = received.length;
+        const error = await new GenericWebhookHandler(`${base}/ok`, {publicOnly: true}).send(payload).catch(e => e);
 
-    it("reports a failing handler without throwing, and logs the error server-side", async () => {
-        capture = captureLogs();
-        const service = new NotificationService();
-        service.registerHandler("broken", {send: async () => { throw new Error("remote said no"); }});
-
-        const result = await service.sendToAll(payload);
-
-        expect(result.delivered).toBe(0);
-        expect(result.failed).toBe(1);
-        expect(result.results[0]).toMatchObject({handler: "broken", ok: false, error: expect.objectContaining({message: "remote said no"})});
-        expect(capture.stderr.join("")).toMatch(/\[WARN\]\[NotificationService\] Notification handler "broken" failed/);
-        expect(capture.stderr.join("")).toContain("remote said no");
-    });
-
-    it("times out a slow webhook and still delivers to the others, in parallel", async () => {
-        capture = captureLogs("error");
-        const service = new NotificationService();
-        service.registerHandler("slow", new GenericWebhookHandler(`${base}/slow`, {timeoutMs: 150}));
-        service.registerHandler("ok", new GenericWebhookHandler(`${base}/ok`));
-        const serial: NotificationHandler = {send: async () => { await sleep(100); }};
-        service.registerHandler("serial", serial);
-
-        const started = Date.now();
-        const result = await service.sendToAll(payload);
-        const elapsed = Date.now() - started;
-
-        expect(result.results.map(r => [r.handler, r.ok])).toEqual([["slow", false], ["ok", true], ["serial", true]]);
-        const slow = result.results[0];
-        expect(slow.ok === false && slow.error.message).toBe("Webhook timed out after 150 ms");
-        expect(elapsed).toBeLessThan(1_000);
-        expect(result).toMatchObject({delivered: 2, failed: 1});
-    });
-
-    it("sends mixed results to selected handlers and reports unknown ids", async () => {
-        capture = captureLogs("error");
-        const service = new NotificationService();
-        const sent: NotificationPayload[] = [];
-        service.registerHandler("a", {send: async p => void sent.push(p)});
-        service.registerHandler("b", new GenericWebhookHandler(`${base}/fail`));
-        service.registerHandler("c", {send: async p => void sent.push(p)});
-
-        const result = await service.sendToHandlers(["a", "b", "missing", "a"], {title: "t", message: "m"});
-
-        expect(result.results.map(r => [r.handler, r.ok])).toEqual([["a", true], ["b", false], ["missing", false]]);
-        expect(result).toMatchObject({delivered: 1, failed: 2});
-        expect(sent).toHaveLength(1);
-        expect(sent[0].timestamp).toBeInstanceOf(Date);
-        const failure = result.results[1];
-        expect(failure.ok === false && failure.error.message).toBe("Webhook responded with status 500: internal: token=SECRET-REMOTE-DETAIL");
-    });
-
-    it("rejects invalid registrations", () => {
-        const service = new NotificationService();
-        expect(() => service.registerHandler("", {send: async () => undefined})).toThrow(/empty/);
-        expect(() => service.registerHandler("x", {} as NotificationHandler)).toThrow(/send/);
+        expect(error.message).toBe("Webhook: 127.0.0.1 is not a public address, and personal channels can't reach the local network");
+        expect(received.length).toBe(before);
     });
 });
 
@@ -117,6 +66,32 @@ describe("built-in handlers", () => {
         expect(() => new TelegramHandler("123:abc/../../x", "42")).toThrow(/bot token/);
         expect(() => new TelegramHandler("123:abc", "not a chat")).toThrow(/chat ID/);
         expect(() => new TelegramHandler("123456:AA-bb_CC", -100123)).not.toThrow();
+        expect(() => new NtfyHandler("https://ntfy.sh/")).toThrow(/end with the topic name/);
+        expect(() => new NtfyHandler("https://ntfy.sh/topic?x=1")).toThrow(/end with the topic name/);
+        expect(() => new GotifyHandler("https://gotify.example", " ")).toThrow(/application token/);
+    });
+
+    it("publish ntfy messages to the server root and Gotify messages with the token in a header", async () => {
+        const calls: Array<{url: string; headers: Record<string, string>; body: unknown}> = [];
+        vi.stubGlobal("fetch", vi.fn(async (url: URL, init: RequestInit) => {
+            calls.push({url: url.href, headers: init.headers as Record<string, string>, body: JSON.parse(String(init.body))});
+            return new Response(null, {status: 200});
+        }));
+        const withMetadata = {...payload, metadata: {stack: "gitea", color: "#ff0000"}};
+
+        await new NtfyHandler("https://ntfy.example/alerts/homelab-42", "tk_secret").send(withMetadata);
+        await new GotifyHandler("https://gotify.example/base/", "AppToken").send(withMetadata);
+
+        expect(calls[0]).toEqual({
+            url: "https://ntfy.example/alerts",
+            headers: {"Content-Type": "application/json", Authorization: "Bearer tk_secret"},
+            body: {topic: "homelab-42", title: "Deploy", message: "Release 1.2 is live\n\nstack: gitea"},
+        });
+        expect(calls[1]).toEqual({
+            url: "https://gotify.example/base/message",
+            headers: {"Content-Type": "application/json", "X-Gotify-Key": "AppToken"},
+            body: {title: "Deploy", message: "Release 1.2 is live\n\nstack: gitea", priority: 5},
+        });
     });
 
     it("escape user content where markup is rendered (Telegram HTML, Slack), and never ping in Discord", async () => {
