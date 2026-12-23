@@ -32,7 +32,11 @@ export function resolveHttpOptions(options: NotificationHandlerOptions | undefin
     return {timeoutMs, publicOnly: options?.publicOnly ?? false};
 }
 
-/** Loopback, private, shared (CGNAT), link-local, multicast and reserved ranges. */
+/**
+ * Loopback, private, shared (CGNAT), link-local, multicast and reserved ranges.
+ * IPv4-mapped IPv6 addresses (::ffff:a.b.c.d) are checked against the IPv4
+ * ranges by BlockList itself; a ::ffff:0:0/96 rule would match every IPv4 address.
+ */
 const NON_PUBLIC = new BlockList();
 for (const [network, prefix] of [
     ["0.0.0.0", 8], ["10.0.0.0", 8], ["100.64.0.0", 10], ["127.0.0.0", 8], ["169.254.0.0", 16],
@@ -41,7 +45,7 @@ for (const [network, prefix] of [
     NON_PUBLIC.addSubnet(network, prefix, "ipv4");
 }
 for (const [network, prefix] of [
-    ["::", 127], ["::ffff:0:0", 96], ["64:ff9b::", 96], ["fc00::", 7], ["fe80::", 10], ["ff00::", 8],
+    ["::", 127], ["64:ff9b::", 96], ["fc00::", 7], ["fe80::", 10], ["ff00::", 8],
 ] as const) {
     NON_PUBLIC.addSubnet(network, prefix, "ipv6");
 }
