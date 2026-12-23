@@ -1,5 +1,17 @@
 # toto-stack
 
+## 2.0.0
+
+### Major Changes
+
+- Notifications are now channels that users and admins manage in Settings > Notifications, instead of handlers configured in code. Every user adds their own channels (Discord, Slack, Telegram, email, webhook, ntfy, Gotify) and picks per channel which events they receive and from which level up; admins also manage shared channels. Apps declare their events in `createServer({notifications: {events}})`, raise them with `notificationService.notify(event, payload, {level, users})`, and can add channel types (`notifications.channelTypes`), for example push notifications. [#74](https://github.com/totoluto/toto-stack/pull/74) by [@totoluto](https://github.com/totoluto)
+
+    **Breaking:** `notifications.handlers`, `sendToAll`, `sendToHandlers`, `registerHandler`, `listHandlers`, `hasHandler`, `sendNotificationSchema`, the template's `NotificationRoute` and the codes `NO_HANDLERS` and `UNKNOWN_HANDLER` are removed. The new `NotificationChannel` model needs a migration (template: `1_notification_channels`), and channels need `OTP_ENCRYPTION_KEY`. Personal channels can't reach the local network, and email channels receive nothing until their address is confirmed. See the upgrade notes for 2.0.
+
+### Patch Changes
+
+- Update dependencies: helmet 9 (`security.csp` directive values must be strings or arrays, and invalid ones are now errors instead of warnings), tsdown 0.23.10, mysql2 3.27 and, in the template, tsx 4.23.16, Node 26.15.1 and Traefik 3.8.2. [#76](https://github.com/totoluto/toto-stack/pull/76) by [@totoluto](https://github.com/totoluto)
+
 ## 1.1.0
 
 ### Minor Changes
