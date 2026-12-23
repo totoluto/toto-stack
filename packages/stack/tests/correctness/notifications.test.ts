@@ -3,6 +3,7 @@ import http from "node:http";
 import type {AddressInfo} from "node:net";
 import {DiscordHandler, GenericWebhookHandler, GotifyHandler, NtfyHandler, SlackHandler, TelegramHandler} from "@server/libs/notifications";
 import type {NotificationPayload} from "@server/libs/notifications";
+import {assertPublicHost} from "@server/libs/notifications/handlers/http";
 
 const payload: NotificationPayload = {title: "Deploy", message: "Release 1.2 is live", timestamp: new Date("2026-01-02T03:04:05Z")};
 
@@ -50,6 +51,15 @@ describe("HTTP handlers", () => {
 
         expect(error.message).toBe("Webhook: 127.0.0.1 is not a public address, and personal channels can't reach the local network");
         expect(received.length).toBe(before);
+    });
+
+    it("let public IPv4 and IPv6 addresses through publicOnly and stop IPv4-mapped local ones", async () => {
+        for (const host of ["93.184.215.14", "[2606:4700::6810:84e5]"]) {
+            await expect(assertPublicHost(new URL(`https://${host}/hook`), "URL")).resolves.toBeUndefined();
+        }
+        for (const host of ["10.0.0.5", "[::ffff:127.0.0.1]", "[::1]", "[fe80::1]"]) {
+            await expect(assertPublicHost(new URL(`https://${host}/hook`), "URL")).rejects.toThrow("is not a public address");
+        }
     });
 });
 
