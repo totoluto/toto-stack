@@ -219,6 +219,7 @@ export interface StackPrismaClient {
         count(args: {where: {userId: number | null}}): Promise<number>;
         create(args: {data: Pick<NotificationChannelWrite, "type" | "name" | "settings" | "events" | "enabled"> & {userId: number | null}}): Promise<StackNotificationChannelRow>;
         update(args: {where: {id: number}; data: Partial<NotificationChannelWrite>}): Promise<StackNotificationChannelRow>;
+        updateMany(args: {where: {id: number}; data: Partial<NotificationChannelWrite>}): Promise<{count: number}>;
         delete(args: {where: {id: number}}): Promise<unknown>;
     };
     $queryRaw(query: TemplateStringsArray, ...values: unknown[]): Promise<unknown>;

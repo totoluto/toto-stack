@@ -187,8 +187,11 @@ export class NotificationService {
         const data = error
             ? {failures, lastError: truncate(error.message, 300), enabled: failures < MAX_CHANNEL_FAILURES}
             : {failures, lastError: null, lastDeliveredAt: new Date()};
+        // One UPDATE without a read: Prisma's update() reads the row in a transaction, which
+        // MariaDB's snapshot isolation aborts when the same channel gets several notifications at once.
+        // shortcut: concurrent failures count from the same stale value and may undercount; increment in SQL if that matters.
         // A lost status update must not turn a delivered notification into a failed send.
-        await this.prisma.notificationChannel.update({where: {id: channel.id}, data})
+        await this.prisma.notificationChannel.updateMany({where: {id: channel.id}, data})
             .catch((err: unknown) => this.logger.warn(`Could not record the delivery status of channel ${channel.id}`, {err}));
     }
 }
