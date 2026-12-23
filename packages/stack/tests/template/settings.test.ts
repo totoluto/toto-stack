@@ -24,12 +24,13 @@ function show(roles: string[], entry = "/admin/settings") {
     };
     render(h(UserContext.Provider, {value: context}, h(MemoryRouter, {initialEntries: [entry]}, h(Settings))));
 }
-it("makes account controls available to ordinary signed-in users without admin controls", async () => {
+it("makes account and notification controls available to ordinary signed-in users without admin controls", async () => {
     show([]);
     expect(screen.getByText("alice")).toBeTruthy();
     expect(await screen.findByRole("button", {name: "Update password"})).toBeTruthy();
     expect(screen.queryByRole("link", {name: "Users"})).toBeNull();
-    expect(screen.queryByRole("link", {name: "Notifications"})).toBeNull();
+    fireEvent.click(screen.getByRole("link", {name: "Notifications"}));
+    expect(screen.getByText("Notification controls")).toBeTruthy();
 });
 it("offers owner settings and navigates between functional sections", async () => {
     show(["owner"]);

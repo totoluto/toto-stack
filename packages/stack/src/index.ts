@@ -21,7 +21,6 @@ export type {
     SessionConfig,
     FrontendConfig,
     NotificationsConfig,
-    NotificationHandlers,
     LoggerConfig,
     EmailConfig,
     SmtpConfig,
@@ -41,6 +40,7 @@ export type {
     StackSessionRow,
     StackSessionLoadRow,
     StackSessionUser,
+    StackNotificationChannelRow,
     StackJsonObject,
     StackJsonValue,
     StackTransactionClient,
@@ -51,9 +51,9 @@ export {BaseRoute} from "@server/routes/BaseRoute";
 export type {RouteOptions, RouteHandler, BodyRouteHandler} from "@server/routes/BaseRoute";
 export {AppError, sendError} from "@server/libs/ErrorHandler";
 export type {AppErrorOptions} from "@server/libs/ErrorHandler";
-export {noPayloadSchema, createUserSchema, updateUserRolesSchema, sendNotificationSchema} from "@server/libs/security/validation";
+export {noPayloadSchema, createUserSchema, updateUserRolesSchema} from "@server/libs/security/validation";
 export {ErrorCode} from "@shared/errorCodes";
-export type {NoPayload, CreateUserPayload, SendNotificationPayload} from "@server/libs/security/validation";
+export type {NoPayload, CreateUserPayload} from "@server/libs/security/validation";
 export type {Request, Response, NextFunction, Router} from "express";
 
 // Background work
@@ -65,6 +65,9 @@ export type {
     NotificationHandler,
     NotificationPayload,
     NotificationHandlerOptions,
+    NotificationEventDefinition,
+    NotificationChannelType,
+    NotificationChannelField,
     NotificationResult,
     NotificationSendResult,
 } from "@server/libs/notifications";
@@ -74,6 +77,8 @@ export {
     SlackHandler,
     TelegramHandler,
     EmailHandler,
+    NtfyHandler,
+    GotifyHandler,
 } from "@server/libs/notifications";
 
 // Built-in services (reachable via StackServices; exported as types only)
@@ -86,7 +91,8 @@ export type {SetupService} from "@server/libs/security/SetupService";
 export type {RateLimitStore, RateLimitCounter} from "@server/libs/security/RateLimitStore";
 export type {RateLimitResult} from "@server/libs/security/AuthRateLimiter";
 export type {EmailService, EmailOptions} from "@server/libs/services/EmailService";
-export type {NotificationService} from "@server/libs/services/NotificationService";
+export type {NotificationService, NotifyOptions} from "@server/libs/services/NotificationService";
+export type {NotificationChannelService} from "@server/libs/services/NotificationChannelService";
 export type {SessionStore, SessionStoreOptions} from "@server/libs/SessionStore";
 export type {SessionService, SessionCookieOptions} from "@server/libs/security/SessionService";
 
@@ -101,3 +107,4 @@ export {getRequestId} from "@server/libs/RequestContext";
 export * from "@shared/roles";
 export * from "@shared/types/user";
 export * from "@shared/types/web";
+export * from "@shared/types/notifications";

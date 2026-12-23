@@ -1,7 +1,8 @@
 // Type-level consumer test: compiled against the BUILT package (dist d.ts) by dist.test.ts.
 import type {SessionData} from "express-session";
 import {BaseRoute, createServer, Role} from "toto-stack";
-import type {Request, Response, StackConfig, StackServices, UserService} from "toto-stack";
+import {GotifyHandler} from "toto-stack";
+import type {NotificationChannelType, NotificationOverview, Request, Response, StackConfig, StackServices, UserService} from "toto-stack";
 
 class Greeter {
     constructor(private readonly users: UserService) {}
@@ -38,6 +39,19 @@ createServer({
 });
 // @ts-expect-error routes only see the services that exist
 createServer({prisma, routes: services => [new HelloRoute(services.greeter)]});
+
+// Events and channel types are declared in the config; notify() raises an event for chosen users
+const pager: NotificationChannelType = {
+    label: "Pager",
+    fields: [{key: "url", label: "Server URL", kind: "url"}, {key: "token", label: "Token", kind: "text", secret: true}],
+    createHandler: (settings, options) => new GotifyHandler(settings.url, settings.token, options),
+};
+createServer({
+    prisma,
+    notifications: {events: {"deploy.failed": {label: "Deploy failed", levels: ["low", "high"]}}, channelTypes: () => ({pager})},
+    hooks: {onReady: services => void services.notificationService.notify("deploy.failed", {title: "t", message: "m"}, {level: "high", users: [1]})},
+});
+export const overviewEvents = (overview: NotificationOverview): string[] => overview.events.map(event => event.key);
 
 // express-session augmentation survives in the d.ts
 export const token: SessionData["csrfToken"] = "token";

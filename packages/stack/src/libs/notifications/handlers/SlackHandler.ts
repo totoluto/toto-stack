@@ -1,5 +1,5 @@
 import {NotificationHandler, NotificationHandlerOptions, NotificationPayload} from "@server/libs/notifications/types";
-import {accentColor, metadataEntries, postJson, requireHttpUrl, resolveTimeout} from "@server/libs/notifications/handlers/http";
+import {accentColor, metadataEntries, postJson, requireHttpUrl, resolveHttpOptions, type HttpOptions} from "@server/libs/notifications/handlers/http";
 
 /** Slack treats `<...>` as links/mentions (`<!channel>`); these three characters must be escaped. */
 function escapeSlack(text: string): string {
@@ -9,11 +9,11 @@ function escapeSlack(text: string): string {
 /** Posts an attachment to a Slack incoming webhook. */
 export class SlackHandler implements NotificationHandler {
     private readonly url: URL;
-    private readonly timeoutMs: number;
+    private readonly http: HttpOptions;
 
     constructor(webhookUrl: string, options?: NotificationHandlerOptions) {
         this.url = requireHttpUrl(webhookUrl, "Slack webhook URL");
-        this.timeoutMs = resolveTimeout(options, "SlackHandler");
+        this.http = resolveHttpOptions(options, "SlackHandler");
     }
 
     async send(payload: NotificationPayload): Promise<void> {
@@ -36,6 +36,6 @@ export class SlackHandler implements NotificationHandler {
             ],
         };
 
-        await postJson(this.url, body, this.timeoutMs, "Slack webhook");
+        await postJson(this.url, body, this.http, "Slack webhook");
     }
 }

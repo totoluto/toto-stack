@@ -56,50 +56,55 @@ const server = createServer({
 - Pass each class only the services it uses. Tests then construct it directly with fakes: `new AuditRoute(fakeAuditLog)`.
 - App service types are inferred from the factory; no module augmentation is needed.
 - A service name that clashes with a stack service throws at construction.
-- The stack's services (`StackServices`) are `config`, `prisma`, `sessionStore`, `sessionService`, `notificationService`, `emailService`, `userService`, `mfaService`, `authRateLimiter`, `authService`, `setupService` and `requestSecurity`.
+- The stack's services (`StackServices`) are `config`, `prisma`, `sessionStore`, `sessionService`, `notificationService`, `notificationChannelService`, `emailService`, `userService`, `mfaService`, `authRateLimiter`, `authService`, `setupService` and `requestSecurity`.
 
 ## Notifications
 
-Notification handlers deliver a `{title, message, metadata?}` payload to a destination. Configure them by id:
+Notifications go to **channels** that users and admins set up in the settings (Settings > Notifications, backed by [`/api/notifications`](/toto-stack/http/notifications/)), never to destinations in code. Each user manages their own channels; admins also manage shared ones, such as a team Discord. Each channel picks the events it receives, from a minimum level up.
+
+The app declares what it can send and raises it:
 
 ```ts
-import {createServer, EmailHandler, GenericWebhookHandler} from "toto-stack";
+import {createServer} from "toto-stack";
 import {prisma} from "./prisma.js";
 
 createServer({
     prisma,
     notifications: {
-        handlers: stack => ({
-            webhook: new GenericWebhookHandler("https://hooks.example.com/notify"),
-            email: new EmailHandler(stack.emailService, ["ops@example.com"]),
-        }),
+        events: {
+            "invoice.paid": {label: "Invoice paid"},
+            "backup.failed": {label: "Backup failed", levels: ["warning", "critical"]},
+        },
     },
 });
+
+// In a service that received services.notificationService:
+await notificationService.notify("backup.failed", {title: "Backup failed", message: "nas: disk full"}, {level: "critical", users: [ownerId]});
 ```
 
-Replace these example destinations with your own, configure SMTP before using the email handler, and keep webhook secrets out of source control. Other built-in adapters are `SlackHandler(url, options?)`, `DiscordHandler(url, options?)`, and `TelegramHandler(botToken, chatId, options?)`.
+- **Who receives it:** every enabled shared channel subscribed to the event, and the subscribed personal channels of the users in `users`. Pass the users who may see what the event is about; the stack doesn't know your permissions.
+- `notify()` never rejects for delivery failures: channels are sent to in parallel, each outcome is stored on the channel (last delivery, last error) and failures are logged. After 10 failures in a row a channel turns itself off. It throws a `TypeError` for an undeclared event or level.
+- Delivery runs in the server process without a queue: a notification being sent during a crash is lost.
 
+**Channel types.** Discord, Slack, Telegram, email (while SMTP is configured), webhook (`{title, message, metadata, timestamp}` as JSON), ntfy and Gotify are built in. Add your own, for example push notifications for a companion app:
 
-**Handlers:**
-- Invalid URLs, tokens or recipients throw at construction.
-- The HTTP handlers time out after 5 s by default (`{timeoutMs}`) and don't follow redirects.
-- Text is escaped for each target's markup.
-- A custom handler is any object with `send(payload): Promise<void>` that rejects when delivery fails.
+```ts
+import type {NotificationChannelType} from "toto-stack";
 
-**From server code:** inject `NotificationService` (`services.notificationService`) and call `await notificationService.sendToAll(payload)` or `.sendToHandlers(["ops"], payload)`.
-- Handlers run in parallel and never throw for delivery failures.
-- The result is `{results: [{handler, ok, error?}], delivered, failed}`.
-- Failures are logged. Keep `error` server-side: it can contain remote response text.
+const push: NotificationChannelType = {
+    label: "Phone app",
+    fields: [{key: "deviceToken", label: "Device token", kind: "text", secret: true}],
+    createHandler: settings => ({send: payload => pushService.send(settings.deviceToken, payload)}),
+};
 
-**HTTP endpoints.** The stack mounts none; the scaffolded app's `server/routes/NotificationRoute.ts` provides them (admin and owner) and validates the body with the exported `sendNotificationSchema`:
-- `GET /api/notifications/handlers` lists the handler ids.
-- `POST /api/notifications/send` takes `{title, message, handlers?, metadata?}` and answers:
-  - **200** when at least one handler delivered, with `{delivered, failed, results: [{handler, ok}]}`.
-  - **502 `DELIVERY_FAILED`** when all handlers failed.
-  - **503 `NO_HANDLERS`** when none are configured.
-  - **400 `UNKNOWN_HANDLER`** for unknown ids.
+createServer({prisma, notifications: {events, channelTypes: () => ({push})}});
+```
 
-Remote error text is never returned to the client. Details are in the [API reference](/toto-stack/http/overview/).
+- `fields` become the form in the settings. Values are strings; `url` fields must be http(s), `email` fields addresses. A type with an `email` field delivers nothing until the address is confirmed through the link mailed to it.
+- `secret` fields are never sent back to the browser in full.
+- `createHandler` returns an object with `send(payload): Promise<void>` that rejects when delivery fails. Throw a `TypeError` for invalid settings: users see its message. Pass `options.publicOnly` on to HTTP requests (the built-in handlers take it as an option): it keeps personal channels off the server's local network.
+
+Channel settings are stored encrypted with `OTP_ENCRYPTION_KEY`; without it, channels can't be added. The handler classes (`DiscordHandler`, `SlackHandler`, `TelegramHandler`, `EmailHandler`, `GenericWebhookHandler`, `NtfyHandler`, `GotifyHandler`) are exported for your own types: they validate their settings at construction, time out after 5 s (`{timeoutMs}`), don't follow redirects and escape text for each target's markup.
 
 ## Email
 

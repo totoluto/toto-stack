@@ -51,7 +51,7 @@ export async function createPrisma(): Promise<RealPrisma> {
 
 /** Deletes every row (children first), keeping the migrated schema. */
 export async function resetDatabase(prisma: RealPrisma): Promise<void> {
-    for (const table of ["Session", "UserRole", "SetupLock", "User", "Role"]) {
+    for (const table of ["NotificationChannel", "Session", "UserRole", "SetupLock", "User", "Role"]) {
         await prisma.$executeRawUnsafe(`DELETE FROM \`${table}\``);
     }
 }

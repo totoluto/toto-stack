@@ -47,6 +47,8 @@ const RULES = {
     userCreationIp: {name: "user creation per IP", maxAttempts: 20, windowMs: 15 * MINUTE},
     userCreationActor: {name: "user creation per actor", maxAttempts: 5, windowMs: 15 * MINUTE},
     csrfIp: {name: "CSRF token per IP", maxAttempts: 120, windowMs: MINUTE},
+    // Test notifications and confirmation emails reach outside services and inboxes.
+    notificationSendUser: {name: "notification sends per user", maxAttempts: 10, windowMs: 10 * MINUTE},
 } satisfies Record<string, Rule>;
 
 /**
@@ -157,6 +159,11 @@ export class AuthRateLimiter {
 
     public consumeCsrf(ip: string): Promise<RateLimitResult> {
         return this.consumeTiers([[RULES.csrfIp, `csrf:ip:${ip}`]]);
+    }
+
+    /** Test notifications and confirmation emails, together. */
+    public consumeNotificationSend(userId: number): Promise<RateLimitResult> {
+        return this.consumeTiers([[RULES.notificationSendUser, `notification-send:user:${userId}`]]);
     }
 
     /**

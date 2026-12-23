@@ -1,5 +1,8 @@
 import {SessionStore} from "@server/libs/SessionStore";
 import {NotificationService} from "@server/libs/services/NotificationService";
+import {NotificationChannelService} from "@server/libs/services/NotificationChannelService";
+import {builtinChannelTypes} from "@server/libs/notifications/channelTypes";
+import {parseEncryptionKey} from "@server/libs/security/secretBox";
 import {EmailService} from "@server/libs/services/EmailService";
 import {UserService} from "@server/libs/services/UserService";
 import MfaService from "@server/libs/security/MfaService";
@@ -23,7 +26,10 @@ export type StackServices = {
     readonly sessionStore: SessionStore;
     /** Session cookie, middleware and sign-in lifecycle. */
     readonly sessionService: SessionService;
+    /** Declared events, channel types and delivery: `notify(event, payload, {users})`. */
     readonly notificationService: NotificationService;
+    /** The channels users and admins manage under /api/notifications. */
+    readonly notificationChannelService: NotificationChannelService;
     readonly emailService: EmailService;
     readonly userService: UserService;
     readonly mfaService: MfaService;
@@ -41,17 +47,26 @@ export function createStackServices(prisma: StackPrismaClient, config: ResolvedS
     const sessionService = new SessionService(config, sessionStore);
     const userService = new UserService(prisma, config.security.passwordHashing);
     const mfaService = new MfaService({issuer: config.security.totpIssuer, encryptionKey: config.security.otpEncryptionKey});
+    const emailService = new EmailService(config.email);
+    const authRateLimiter = new AuthRateLimiter(config.security.rateLimitStore);
+    const encryptionKey = config.security.otpEncryptionKey === undefined ? undefined : parseEncryptionKey(config.security.otpEncryptionKey) ?? undefined;
+    const notificationService = new NotificationService(prisma, encryptionKey, builtinChannelTypes(emailService));
 
     return {
         config,
         prisma,
         sessionStore,
         sessionService,
-        notificationService: new NotificationService(),
-        emailService: new EmailService(config.email),
+        notificationService,
+        notificationChannelService: new NotificationChannelService(prisma, notificationService, emailService, authRateLimiter, {
+            encryptionKey,
+            secret: config.security.sessionSecret,
+            origin: config.security.allowedOrigins[0] ?? `http://localhost:${config.http.port}`,
+        }),
+        emailService,
         userService,
         mfaService,
-        authRateLimiter: new AuthRateLimiter(config.security.rateLimitStore),
+        authRateLimiter,
         authService: new AuthService(userService, mfaService, sessionService, config.security.sessionSecret),
         setupService: new SetupService(userService, config.security.setupToken),
         requestSecurity: new RequestSecurity(config),

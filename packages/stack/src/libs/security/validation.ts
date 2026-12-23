@@ -101,19 +101,34 @@ export function updateUserRolesSchema(configuredRoles: readonly Role[]) {
 
 export type UpdateUserRolesPayload = z.infer<ReturnType<typeof updateUserRolesSchema>>;
 
-const notificationMetadataValue = z.union([z.string().max(1024), z.number(), z.boolean()]);
+const channelSubscriptions = z.array(z.object({
+    event: z.string().min(1).max(100),
+    minLevel: z.string().min(1).max(32).nullable(),
+}).strict()).max(100);
 
-/**
- * Body of a "send notification" request (the template's POST
- * /api/notifications/send). `handlers` targets handler ids (default: all).
- */
-export const sendNotificationSchema = z.object({
-    title: z.string().trim().min(1).max(200),
-    message: z.string().trim().min(1).max(2000),
-    handlers: z.array(z.string().min(1).max(100)).max(50).optional(),
-    metadata: z.record(z.string().min(1).max(64), notificationMetadataValue)
-        .refine(record => Object.keys(record).length <= 25, {message: "At most 25 metadata entries."})
-        .optional(),
+const channelFields = {
+    name: z.string().trim().min(1).max(100),
+    settings: z.record(z.string().min(1).max(64), z.string().max(2048))
+        .refine(record => Object.keys(record).length <= 20, {message: "At most 20 settings."}),
+    events: channelSubscriptions,
+    enabled: z.boolean(),
+};
+
+/** POST /api/notifications/channels. `shared` channels need an admin. */
+export const createChannelSchema = z.object({
+    scope: z.enum(["personal", "shared"]),
+    type: z.string().min(1).max(32),
+    ...channelFields,
+    enabled: channelFields.enabled.optional(),
 }).strict();
 
-export type SendNotificationPayload = z.infer<typeof sendNotificationSchema>;
+export type CreateChannelPayload = z.infer<typeof createChannelSchema>;
+
+/** PATCH /api/notifications/channels/:id: only the given fields change. */
+export const updateChannelSchema = z.object(channelFields).partial().strict();
+
+export type UpdateChannelPayload = z.infer<typeof updateChannelSchema>;
+
+export const confirmChannelSchema = z.object({
+    token: z.string().min(1).max(200),
+}).strict();

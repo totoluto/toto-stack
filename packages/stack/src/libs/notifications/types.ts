@@ -20,18 +20,72 @@ export interface NotificationHandler {
 export type NotificationHandlerOptions = {
     /** Abort the HTTP request after this many ms. Default: 5000. */
     timeoutMs?: number;
+    /**
+     * Refuse hosts that resolve to loopback, private, link-local or other
+     * non-public addresses. The stack sets it for personal channels. Default: false.
+     */
+    publicOnly?: boolean;
 };
 
-/** Outcome of one handler. The error is for server-side logging; don't send it to clients. */
+/** An event the app raises, declared in `createServer({notifications: {events}})`. */
+export type NotificationEventDefinition = {
+    /** Shown in the channel settings, e.g. "Monitor down". */
+    label: string;
+    description?: string;
+    /**
+     * Severity levels of this event, lowest first (e.g. `["low", "high", "critical"]`).
+     * Channels subscribe from a minimum level up. Omit for events without levels.
+     */
+    levels?: readonly string[];
+};
+
+/** One setting of a channel type, rendered as a form field. Values are strings. */
+export type NotificationChannelField = {
+    /** Key in the settings object. */
+    key: string;
+    label: string;
+    /**
+     * `url` must be an http(s) URL, `email` an email address. A channel whose
+     * type has an `email` field delivers nothing until that address is
+     * confirmed through the link sent to it.
+     */
+    kind: "text" | "url" | "email";
+    /** Never sent back to the browser in full; leaving it out of an update keeps the stored value. */
+    secret?: boolean;
+    /** Default: required. */
+    optional?: boolean;
+    placeholder?: string;
+    help?: string;
+};
+
+/**
+ * A kind of channel users can add, e.g. Discord. The stack ships Discord,
+ * Slack, Telegram, email, webhook, ntfy and Gotify; apps add their own with
+ * `createServer({notifications: {channelTypes}})`.
+ */
+export interface NotificationChannelType {
+    label: string;
+    fields: readonly NotificationChannelField[];
+    /**
+     * Builds the handler from a channel's settings (already checked against
+     * `fields`). Throw a TypeError for invalid settings: its message is shown
+     * to the user. Pass `options.publicOnly` on to HTTP requests.
+     */
+    createHandler(settings: Readonly<Record<string, string>>, options: {publicOnly: boolean}): NotificationHandler;
+    /** False hides the type, e.g. email while SMTP isn't configured. Default: true. */
+    available?: boolean;
+}
+
+/** Outcome of one channel. The error is for server-side logging; don't send it to clients. */
 export type NotificationResult =
-    | {readonly handler: string; readonly ok: true}
-    | {readonly handler: string; readonly ok: false; readonly error: Error};
+    | {readonly channelId: number; readonly ok: true}
+    | {readonly channelId: number; readonly ok: false; readonly error: Error};
 
 export type NotificationSendResult = {
-    /** One entry per targeted handler, in the requested (or registration) order. */
+    /** One entry per channel the event went to. */
     readonly results: readonly NotificationResult[];
-    /** Number of handlers that delivered the notification. */
+    /** Number of channels that received the notification. */
     readonly delivered: number;
-    /** Number of handlers that failed (including unknown handler ids). */
+    /** Number of channels that failed. */
     readonly failed: number;
 };

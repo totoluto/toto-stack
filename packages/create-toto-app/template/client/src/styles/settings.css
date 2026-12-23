@@ -98,6 +98,40 @@
 .settings-session-details summary { width: fit-content; cursor: pointer; padding: .2rem 0; }
 .settings-session-details p { margin: .35rem 0; }
 
+.channel-card-header { display: flex; align-items: flex-start; justify-content: space-between; gap: 1rem; flex-wrap: wrap; }
+.channel-card-header .settings-hint { margin-bottom: 0; }
+.channel-empty { margin: 1.25rem 0 0; color: var(--text-secondary); font-size: .85rem; }
+.settings-page .channel-list { list-style: none; padding: 0; margin: 1.25rem 0 0; }
+.channel-list > li { display: grid; grid-template-columns: 2.5rem minmax(0, 1fr) auto; align-items: center; gap: 1rem; padding: 1rem 0; border-top: 1px solid var(--rule); }
+.channel-list > li.channel-editing { display: block; }
+.channel-icon { display: grid; place-items: center; width: 2.5rem; height: 2.5rem; border: 1px solid var(--rule); border-radius: .8rem; background: var(--bg-elevated); color: var(--primary-ink); }
+.channel-icon svg { width: 1.1rem; height: 1.1rem; }
+.channel-info { min-width: 0; }
+.channel-heading { display: flex; align-items: center; flex-wrap: wrap; gap: .5rem; font-size: .9rem; }
+.channel-meta, .channel-error { margin: .3rem 0 0; color: var(--text-secondary); font-size: .75rem; line-height: 1.5; overflow-wrap: anywhere; }
+.channel-error { color: var(--status-error); }
+.channel-status { display: inline-flex; align-items: center; gap: .35rem; margin: 0; padding: .2rem .55rem; border-radius: 2rem; font-size: .68rem; font-weight: 600; background: var(--bg-elevated); color: var(--text-secondary); border: 1px solid var(--rule); }
+.channel-status::before { content: ""; width: .4rem; height: .4rem; border-radius: 50%; background: currentColor; }
+.channel-status.success { color: var(--status-success); background: var(--status-success-bg); border-color: transparent; }
+.channel-status.warning { color: var(--status-warning); background: var(--status-warning-bg); border-color: transparent; }
+.channel-status.error { color: var(--status-error); background: var(--status-error-bg); border-color: transparent; }
+.channel-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: .4rem; }
+.settings-page .channel-actions .settings-button { min-height: 2.2rem; padding: .45rem .75rem; font-size: .75rem; }
+.channel-form { padding: 1.25rem; border: 1px solid var(--rule); border-radius: .9rem; background: var(--bg-elevated); }
+.channel-form-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(15rem, 1fr)); align-items: start; gap: 1.1rem; }
+.channel-form-title { margin: 0; font-size: .95rem; }
+.settings-form .role-option { display: inline-flex; }
+.settings-form .role-option input[type="radio"] { width: .95rem; height: .95rem; min-height: 0; margin: 0; box-shadow: none; }
+.channel-form .channel-events { display: grid; gap: .5rem; }
+.channel-event { display: flex; align-items: center; justify-content: space-between; gap: 1rem; flex-wrap: wrap; padding: .6rem .8rem; border: 1px solid var(--rule); border-radius: .7rem; background: var(--bg-primary); }
+.settings-form .channel-event label { font-weight: 600; }
+.settings-form .channel-event input[type="checkbox"] { align-self: flex-start; margin-top: .05rem; }
+.channel-event label span { display: grid; gap: .15rem; }
+.channel-event small { color: var(--text-secondary); font-weight: 400; }
+.settings-form .channel-event select { width: 11rem; min-height: 2.2rem; padding: .35rem .6rem; font-size: .8rem; }
+.settings-feedback code { font-size: .8rem; }
+.settings-page .channel-remove { margin-left: auto; }
+
 @media (min-width: 1100px) {
   .settings-form fieldset:has(input[name="confirmPassword"]) { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .settings-form fieldset:has(input[name="confirmPassword"]) label:first-child { grid-column: 1 / -1; }
@@ -116,6 +150,8 @@
   .settings-actions { align-items: stretch; }
   .settings-nav a { gap: .5rem; }
   .settings-session-list li > .settings-button { grid-column: 2 / -1; justify-self: start; }
+  .channel-list > li { grid-template-columns: 2.5rem minmax(0, 1fr); }
+  .channel-actions { grid-column: 1 / -1; justify-content: flex-start; }
 }
 @media (prefers-reduced-motion: reduce) {
   .settings-page :is(a, button) { transition: none; }

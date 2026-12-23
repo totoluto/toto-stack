@@ -1,8 +1,10 @@
 import crypto from "node:crypto";
 
 /**
- * AES-256-GCM sealing for TOTP secrets at rest (optional; enabled by
- * `security.otpEncryptionKey` / OTP_ENCRYPTION_KEY).
+ * AES-256-GCM sealing for secrets at rest with `security.otpEncryptionKey` /
+ * OTP_ENCRYPTION_KEY: TOTP secrets (optional) and notification channel
+ * settings (required). Each use passes its own associated data, so a value
+ * sealed for one column can't be opened as another.
  *
  * Sealed format: `enc:v1:<iv>.<tag>.<ciphertext>` (base64url parts, 96-bit
  * random IV, 128-bit tag). Base32 secrets never contain ":", so plaintext
@@ -10,7 +12,7 @@ import crypto from "node:crypto";
  */
 
 const PREFIX = "enc:v1:";
-const AAD = Buffer.from("toto-stack/otp-secret/v1");
+const OTP_AAD = "toto-stack/otp-secret/v1";
 const KEY_BYTES = 32;
 
 /**
@@ -36,10 +38,10 @@ export function isSealed(value: string): boolean {
     return value.startsWith(PREFIX);
 }
 
-export function seal(plaintext: string, key: Buffer): string {
+export function seal(plaintext: string, key: Buffer, aad = OTP_AAD): string {
     const iv = crypto.randomBytes(12);
     const cipher = crypto.createCipheriv("aes-256-gcm", key, iv, {authTagLength: 16});
-    cipher.setAAD(AAD);
+    cipher.setAAD(Buffer.from(aad));
     const ciphertext = Buffer.concat([cipher.update(plaintext, "utf8"), cipher.final()]);
     const tag = cipher.getAuthTag();
 
@@ -47,7 +49,7 @@ export function seal(plaintext: string, key: Buffer): string {
 }
 
 /** Throws when the value was tampered with or sealed with another key. */
-export function open(sealed: string, key: Buffer): string {
+export function open(sealed: string, key: Buffer, aad = OTP_AAD): string {
     const parts = sealed.slice(PREFIX.length).split(".");
     if (!isSealed(sealed) || parts.length !== 3) {
         throw new Error("Malformed sealed value");
@@ -60,7 +62,7 @@ export function open(sealed: string, key: Buffer): string {
 
     // authTagLength pins the full 128-bit tag (GCM would otherwise accept truncated tags).
     const decipher = crypto.createDecipheriv("aes-256-gcm", key, iv, {authTagLength: 16});
-    decipher.setAAD(AAD);
+    decipher.setAAD(Buffer.from(aad));
     decipher.setAuthTag(tag);
 
     return Buffer.concat([decipher.update(ciphertext), decipher.final()]).toString("utf8");

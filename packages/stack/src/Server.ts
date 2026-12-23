@@ -74,7 +74,7 @@ export class Server<TApp extends object = NoAppServices> {
 
         const stack = createStackServices(options.prisma, config);
         this.services = {...stack, ...this.createAppServices(stack)};
-        this.registerNotificationHandlers(stack);
+        this.registerNotifications(stack);
 
         this.backgroundServices = new BackgroundServiceManager([
             new CronService([
@@ -346,12 +346,14 @@ export class Server<TApp extends object = NoAppServices> {
         return app;
     }
 
-    private registerNotificationHandlers(stack: StackServices): void {
-        const configured = this.options.notifications?.handlers;
-        const handlers = typeof configured === "function" ? configured(stack) : configured ?? {};
+    private registerNotifications(stack: StackServices): void {
+        const {events = {}, channelTypes} = this.options.notifications ?? {};
 
-        for (const [id, handler] of Object.entries(handlers)) {
-            stack.notificationService.registerHandler(id, handler);
+        for (const [key, event] of Object.entries(events)) {
+            stack.notificationService.registerEvent(key, event);
+        }
+        for (const [key, type] of Object.entries(channelTypes?.(stack) ?? {})) {
+            stack.notificationService.registerChannelType(key, type);
         }
     }
 

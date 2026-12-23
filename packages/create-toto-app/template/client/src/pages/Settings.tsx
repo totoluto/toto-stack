@@ -15,7 +15,7 @@ const sections = [
     {id: "account", icon: <FaUser aria-hidden="true"/>, title: "Account", description: "Your identity, password and API access.", admin: false},
     {id: "security", icon: <FaLock aria-hidden="true"/>, title: "Security", description: "An extra layer of protection for your account.", admin: false},
     {id: "users", icon: <FaUsers aria-hidden="true"/>, title: "Users", description: "Manage the people who can access your app.", admin: true},
-    {id: "notifications", icon: <FaBell aria-hidden="true"/>, title: "Notifications", description: "Send a message through your configured channels.", admin: true},
+    {id: "notifications", icon: <FaBell aria-hidden="true"/>, title: "Notifications", description: "Choose where you get notified and about what.", admin: false},
     {id: "service", icon: <FaDatabase aria-hidden="true"/>, title: "Service", description: "Check the health of your app and database.", admin: false},
 ];
 

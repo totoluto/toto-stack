@@ -47,7 +47,7 @@ my-app/
 ├── client/                      React 19 + Vite + react-router: login, MFA, setup and settings screens, layout
 ├── server/
 │   ├── index.ts                 createServer({...}): add your services, jobs and hooks here
-│   ├── routes/                  the app's API routes (notifications, status): yours to edit
+│   ├── routes/                  the app's API routes (status): yours to edit
 │   ├── services/                the app's services, built in createServices()
 │   └── prisma.ts                Prisma client with the MariaDB driver adapter
 ├── prisma/
@@ -76,7 +76,7 @@ The first run therefore works without editing anything. It contains secrets: don
 
 
 
-The framework owns auth, account security, user management and readiness. The generated `server/routes` contains **only notifications and status**, registered in `server/routes/index.ts`; those implementations belong to your app. See [Architecture](/toto-stack/start/architecture/).
+The framework owns auth, account security, user management, notification channels and readiness. The generated `server/routes` contains **only status**, registered in `server/routes/index.ts`; those implementations belong to your app. See [Architecture](/toto-stack/start/architecture/).
 
 ## toto-cli
 

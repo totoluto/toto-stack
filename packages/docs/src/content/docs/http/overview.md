@@ -9,12 +9,12 @@ All framework and scaffolded app endpoints are mounted under `/api`.
 
 | Ownership | Reference | Installed with |
 | --- | --- | --- |
-| Framework | [Authentication](/toto-stack/http/auth/), [Account](/toto-stack/http/account/), [Users](/toto-stack/http/users/), [Health](/toto-stack/http/health/) | `toto-stack`; always mounted |
-| App-owned template | [Notifications and status](/toto-stack/http/template/) | `create-toto-app`; editable routes passed to `createServer({routes})` |
+| Framework | [Authentication](/toto-stack/http/auth/), [Account](/toto-stack/http/account/), [Users](/toto-stack/http/users/), [Notifications](/toto-stack/http/notifications/), [Health](/toto-stack/http/health/) | `toto-stack`; always mounted |
+| App-owned template | [Status](/toto-stack/http/template/) | `create-toto-app`; editable routes passed to `createServer({routes})` |
 
 Framework security behavior ships with the package. Template routes belong to the generated app: apps may change or remove them, in which case the paths below need not exist. Framework routes mount before app routes; do not reuse their paths.
 
-Start with the conventions below before using an endpoint. Body schemas live in [validation.ts](https://github.com/totoluto/toto-stack/blob/master/packages/stack/src/libs/security/validation.ts); `createUserSchema`, `updateUserRolesSchema` and `sendNotificationSchema` are also exported for app code.
+Start with the conventions below before using an endpoint. Body schemas live in [validation.ts](https://github.com/totoluto/toto-stack/blob/master/packages/stack/src/libs/security/validation.ts); `createUserSchema` and `updateUserRolesSchema` are also exported for app code.
 
 ## Conventions
 
@@ -128,9 +128,13 @@ type WebResponse<T> = {
 | `CANNOT_DELETE_SELF` | 400 | |
 | `CANNOT_CHANGE_OWN_ROLES` | 400 | |
 | `USER_PROTECTED` | 403 | Owners can't be deleted or have their roles changed; admins can't delete or change admins. |
-| `NO_HANDLERS` | 503 | The scaffolded app's `POST /api/notifications/send` with no handler configured. |
-| `UNKNOWN_HANDLER` | 400 | `handlers` names an unknown id; `details.unknown` lists them. |
-| `DELIVERY_FAILED` | 502 | Every targeted handler failed; `details.results` has the per-handler flags. |
+| `NOTIFICATIONS_NOT_READY` | 503 | `OTP_ENCRYPTION_KEY` is unset, so notification channels can't be stored. |
+| `CHANNEL_NOT_FOUND` | 404 | No such notification channel, or one the user may not manage. |
+| `CHANNEL_LIMIT` | 409 | The owner already has 10 channels. |
+| `INVALID_CHANNEL` | 400 | Unknown channel type, event or level, or invalid settings; the message says which. |
+| `CHANNEL_UNCONFIRMED` | 409 | The email channel's address isn't confirmed yet. |
+| `INVALID_CONFIRMATION` | 400 | The confirmation link is malformed, expired, for an older address or for someone else's channel. |
+| `DELIVERY_FAILED` | 502 / 503 | A test notification or confirmation email could not be sent. |
 | `INVALID_RESPONSE` | (client only) | `apiFetch`: the response wasn't the API's JSON envelope, e.g. a proxy's HTML error page. Never sent by the server. |
 
 A wrong password or TOTP code at login is **not** an error. `POST /api/auth/login` answers 200 with `authState: "login"` (wrong credentials), `"otp"` (MFA code required) or `"mfa-setup"` (an owner/admin must enroll); `/login/verify` and `/login/enroll` answer with the same state again for a wrong code.

@@ -1,5 +1,5 @@
 import {NotificationHandler, NotificationHandlerOptions, NotificationPayload} from "@server/libs/notifications/types";
-import {metadataEntries, postJson, resolveTimeout, truncate} from "@server/libs/notifications/handlers/http";
+import {metadataEntries, postJson, resolveHttpOptions, truncate, type HttpOptions} from "@server/libs/notifications/handlers/http";
 import {escapeHtml} from "@server/libs/utils/html";
 
 const BOT_TOKEN_PATTERN = /^\d+:[A-Za-z0-9_-]+$/;
@@ -9,7 +9,7 @@ const CHAT_ID_PATTERN = /^(-?\d+|@[A-Za-z0-9_]{5,})$/;
 export class TelegramHandler implements NotificationHandler {
     private readonly url: URL;
     private readonly chatId: string;
-    private readonly timeoutMs: number;
+    private readonly http: HttpOptions;
 
     constructor(botToken: string, chatId: string | number, options?: NotificationHandlerOptions) {
         // Validated so the token can't alter the request URL; never included in error messages.
@@ -23,7 +23,7 @@ export class TelegramHandler implements NotificationHandler {
         }
 
         this.url = new URL(`https://api.telegram.org/bot${botToken}/sendMessage`);
-        this.timeoutMs = resolveTimeout(options, "TelegramHandler");
+        this.http = resolveHttpOptions(options, "TelegramHandler");
     }
 
     async send(payload: NotificationPayload): Promise<void> {
@@ -41,6 +41,6 @@ export class TelegramHandler implements NotificationHandler {
             parse_mode: "HTML",
         };
 
-        await postJson(this.url, body, this.timeoutMs, "Telegram API");
+        await postJson(this.url, body, this.http, "Telegram API");
     }
 }
