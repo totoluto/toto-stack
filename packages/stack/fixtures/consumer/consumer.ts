@@ -2,7 +2,7 @@
 import type {SessionData} from "express-session";
 import {BaseRoute, createServer, requiresMfa, Role} from "toto-stack";
 import {GotifyHandler} from "toto-stack";
-import type {AccessTokenSummary, NotificationChannelType, NotificationOverview, Request, Response, StackConfig, StackServices, UserService} from "toto-stack";
+import type {AccessTokenSummary, NotificationChannelType, SessionUserType, NotificationOverview, Request, Response, StackConfig, StackServices, UserService} from "toto-stack";
 
 class Greeter {
     constructor(private readonly users: UserService) {}
@@ -55,6 +55,9 @@ export const overviewEvents = (overview: NotificationOverview): string[] => over
 
 // App roles can require MFA like owner and admin; the shared check takes the resolved list
 createServer({prisma, roles: ["docker-admin"], security: {mfaRoles: ["docker-admin"]}});
+
+// A limited token's request: leave out permissions that don't come from roles
+export const limitedToken = (user: SessionUserType): boolean => user.token !== undefined && !user.token.fullAccess;
 
 // Access tokens: all or some of the user's roles, and an expiry
 export const listTokens = async (services: StackServices): Promise<AccessTokenSummary[]> => {

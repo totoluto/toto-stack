@@ -48,6 +48,13 @@ Send it as `Authorization: Bearer <token>`. Bearer requests ignore session cooki
 
 A token has all of the user's current roles, or only the ones picked at creation (a subset of the user's; taking a role from the user takes it from the token). It never expires, expires on a date, or expires a number of days after its last use. Delete one with `DELETE /api/account/tokens/:id`; a password change or deleting the user deletes all of them. Machines that need their own access get their own user with limited roles. Keep tokens in a secret store and out of URLs and logs.
 
+On a token request, `req.user.roles` are the token's roles and `req.user.token` is `{id, fullAccess}` (undefined for sessions). If your app grants permissions that don't come from roles, such as per-record grants or ownership rules, leave them out for limited tokens, because the user only gave the token the roles they picked:
+
+```ts
+const limited = req.user.token !== undefined && !req.user.token.fullAccess;
+const grants = limited ? [] : await grantsOf(req.user.id);
+```
+
 ## Roles
 
 ```ts

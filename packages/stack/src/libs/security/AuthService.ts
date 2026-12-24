@@ -3,7 +3,7 @@ import {PrismaUserType, SessionUserType, UserAuthState, UserStatusType} from "@s
 import {requiresMfa, type Role} from "@shared/roles";
 import {Request, Response} from "express";
 import {UserService} from "@server/libs/services/UserService";
-import type {AccessTokenService} from "@server/libs/services/AccessTokenService";
+import type {AccessTokenService, TokenIdentity} from "@server/libs/services/AccessTokenService";
 import type {SessionService} from "@server/libs/security/SessionService";
 import type {StackSessionUser} from "@server/libs/prisma/StackPrismaClient";
 import MfaService from "@server/libs/security/MfaService";
@@ -50,7 +50,7 @@ export class AuthService {
         const token = bearerToken(req);
         if (token !== null) {
             const identity = token ? await this.accessTokens.find(token) : null;
-            const user = identity ? this.signedInUser(identity.user, identity.roles) : null;
+            const user = identity ? this.signedInUser(identity.user, identity) : null;
             // Only an accepted request is use, so a refused one can't keep an idle token alive.
             if (user) await this.accessTokens.recordUse(identity!.token);
             return user;
@@ -249,9 +249,10 @@ export class AuthService {
     }
 
     /** The MFA rule follows the user's own roles, also when a token narrows the roles the request gets. */
-    private signedInUser(user: StackSessionUser, tokenRoles?: string[]): SessionUserType | null {
+    private signedInUser(user: StackSessionUser, identity?: TokenIdentity): SessionUserType | null {
         if (!user.otpEnabled && this.requiresMfa(this.roleNames(user))) return null;
-        return {...this.toSessionUser(user), ...(tokenRoles ? {roles: tokenRoles} : {})};
+        if (!identity) return this.toSessionUser(user);
+        return {...this.toSessionUser(user), roles: identity.roles, token: {id: identity.token.id, fullAccess: identity.token.fullAccess}};
     }
 
     /** Whether these roles must use MFA: owner, admin and the app's `security.mfaRoles`. */
