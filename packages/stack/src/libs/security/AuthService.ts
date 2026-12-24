@@ -1,6 +1,6 @@
 import crypto from "node:crypto";
 import {PrismaUserType, SessionUserType, UserAuthState, UserStatusType} from "@shared/types/user";
-import {requiresMfa} from "@shared/roles";
+import {requiresMfa, type Role} from "@shared/roles";
 import {Request, Response} from "express";
 import {UserService} from "@server/libs/services/UserService";
 import type {SessionService} from "@server/libs/security/SessionService";
@@ -26,6 +26,7 @@ export class AuthService {
         private readonly mfaService: MfaService,
         private readonly sessionService: SessionService,
         sessionSecret: string,
+        private readonly mfaRoles: readonly Role[],
     ) {
         this.credentialKey = deriveKey(sessionSecret, "pending mfa credential v1");
     }
@@ -87,7 +88,7 @@ export class AuthService {
             return {user: null, authState: UserAuthState.OTP};
         }
 
-        if (requiresMfa(this.roleNames(user))) {
+        if (this.requiresMfa(this.roleNames(user))) {
             await this.sessionService.regenerate(req);
             const expiresAt = Date.now() + PENDING_TTL_MS;
             req.session.cookie.expires = new Date(expiresAt);
@@ -239,7 +240,12 @@ export class AuthService {
     }
 
     private signedInUser(user: StackSessionUser): SessionUserType | null {
-        return !user.otpEnabled && requiresMfa(this.roleNames(user)) ? null : this.toSessionUser(user);
+        return !user.otpEnabled && this.requiresMfa(this.roleNames(user)) ? null : this.toSessionUser(user);
+    }
+
+    /** Whether these roles must use MFA: owner, admin and the app's `security.mfaRoles`. */
+    public requiresMfa(roles: readonly Role[]): boolean {
+        return requiresMfa(roles, this.mfaRoles);
     }
 
     private roleNames(user: Pick<StackSessionUser, "roles">): string[] {

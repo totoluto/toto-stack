@@ -20,7 +20,7 @@ beforeEach(() => {
     clearCsrfToken();
     vi.stubGlobal("fetch", vi.fn(async (path: string, init: RequestInit = {}) => {
         if (path === "/api/auth/csrf") return new Response(JSON.stringify({status: "success", data: {token: "csrf"}}));
-        if (path === "/api/account") return new Response(JSON.stringify(accountFailure ? {status: "error", message: "Account unavailable"} : {status: "success", data: {account: {id: 1, username: "alice", roles, otpEnabled, apiKeyEnabled: false}, sessions: []}}), {status: accountFailure ? 503 : 200});
+        if (path === "/api/account") return new Response(JSON.stringify(accountFailure ? {status: "error", message: "Account unavailable"} : {status: "success", data: {account: {id: 1, username: "alice", roles, otpEnabled, mfaRequired: roles.length > 0, apiKeyEnabled: false}, sessions: []}}), {status: accountFailure ? 503 : 200});
         requests.push({path, body: init.body ? JSON.parse(String(init.body)) : undefined});
         if (failVerify && path.endsWith("/verify")) return new Response(JSON.stringify({status: "error", message: "Invalid MFA token.", code: "MFA_INVALID"}), {status: 400});
         if (path.endsWith("/verify")) otpEnabled = true;
@@ -54,7 +54,7 @@ it("offers no turn-off for owner and admin accounts, which require MFA", async (
     roles = ["admin"];
     otpEnabled = true;
     render(h(MfaSettings));
-    await screen.findByText("Two-factor authentication is enabled. It is required for owner and admin accounts.");
+    await screen.findByText("Two-factor authentication is enabled. Your roles require it.");
     expect(screen.queryByRole("button", {name: "Turn off two-factor authentication"})).toBeNull();
 });
 

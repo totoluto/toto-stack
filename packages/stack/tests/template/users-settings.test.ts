@@ -13,6 +13,7 @@ const users = [
     {id: 4, username: "app-user", roles: ["editor"], otpEnabled: false, createdAt: "2026-01-04T00:00:00Z"},
 ];
 const ROLES = ["owner", "admin", "editor", "custom-role", "unknown-role"];
+const MFA_ROLES = ["owner", "admin", "custom-role"];
 const envelope = (data: unknown, status = 200, message = "", code?: string, details?: unknown) => new Response(
     JSON.stringify({status: status < 400 ? "success" : "error", data, message, code, details}),
     {status, headers: {"Content-Type": "application/json"}},
@@ -30,7 +31,7 @@ function mockApi(handler?: (url: string, init: RequestInit) => Response | Promis
         if (url === "/api/auth/csrf") return envelope({token: "token"});
         const answer = handler?.(url, init);
         if (answer) return answer;
-        if (url === "/api/users" && (!init.method || init.method === "GET")) return envelope({users, roles: ROLES});
+        if (url === "/api/users" && (!init.method || init.method === "GET")) return envelope({users, roles: ROLES, mfaRoles: MFA_ROLES});
         throw new Error(`Unexpected request: ${init.method} ${url}`);
     });
     vi.stubGlobal("fetch", fetch);
@@ -55,7 +56,7 @@ describe("Users settings", () => {
                 await held;
                 return envelope({user: {id: 5}}, 201);
             }
-            return envelope({users, roles: ROLES});
+            return envelope({users, roles: ROLES, mfaRoles: MFA_ROLES});
         });
         mount();
         await screen.findByRole("table", {name: "Users"});
@@ -177,7 +178,7 @@ describe("Users settings", () => {
                 deleted = true;
                 return envelope(undefined);
             }
-            return envelope({users: deleted ? users.filter(user => user.id !== 4) : users, roles: ROLES});
+            return envelope({users: deleted ? users.filter(user => user.id !== 4) : users, roles: ROLES, mfaRoles: MFA_ROLES});
         });
         mount();
         await screen.findByRole("table", {name: "Users"});
@@ -245,7 +246,7 @@ describe("Users settings", () => {
                 created = true;
                 return envelope({user: {id: 5, username: "new-user", roles: ["owner", "admin", "custom-role"]}}, 201);
             }
-            return envelope({users: created ? [...users, {...users[3], id: 5, username: "new-user"}] : users, roles: ROLES});
+            return envelope({users: created ? [...users, {...users[3], id: 5, username: "new-user"}] : users, roles: ROLES, mfaRoles: MFA_ROLES});
         });
         mount(["owner"], 1);
         await screen.findByRole("table", {name: "Users"});
@@ -254,7 +255,7 @@ describe("Users settings", () => {
         fireEvent.change(screen.getByLabelText("Password"), {target: {value: "new-password-123"}});
         fireEvent.change(within(screen.getByRole("form", {name: "Create user"})).getByLabelText("Your current password"), {target: {value: "actor-password-123"}});
         for (const role of ["Owner", "Administrator", "Custom role"]) fireEvent.click(screen.getByRole("checkbox", {name: role}));
-        expect(screen.getByText(/set up two-factor authentication at their first sign-in/)).toBeTruthy();
+        expect(screen.getByText(/require two-factor authentication, set up at the first sign-in/)).toBeTruthy();
         const form = screen.getByRole("form", {name: "Create user"});
         fireEvent.submit(form);
         fireEvent.submit(form);

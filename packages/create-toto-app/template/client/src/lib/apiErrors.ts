@@ -24,7 +24,7 @@ const MESSAGES: Partial<Record<ErrorCode, string>> = {
     [ErrorCode.SETUP_NOT_STARTED]: "The setup expired. Please start again.",
     [ErrorCode.SETUP_COMPLETED]: "Setup is already completed. Please sign in.",
     [ErrorCode.MFA_NOT_PENDING]: "Your sign-in expired. Please sign in again.",
-    [ErrorCode.MFA_REQUIRED]: "Owner and admin accounts must keep two-factor authentication enabled.",
+    [ErrorCode.MFA_REQUIRED]: "Your roles require two-factor authentication, so it stays enabled.",
 };
 
 /** Turns anything thrown by apiFetch into a message for the user. */

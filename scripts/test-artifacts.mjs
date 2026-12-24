@@ -376,6 +376,7 @@ declare const prisma: StackConfig["prisma"];
 createServer({prisma, services: () => ({greeter: new Greeter()}), routes: services => [new HelloRoute(services.greeter)]});
 // @ts-expect-error routes only see the services that exist
 createServer({prisma, routes: services => [new HelloRoute(services.greeter)]});
+createServer({prisma, roles: ["docker-admin"], security: {mfaRoles: ["docker-admin"]}});
 
 export const token: SessionData["csrfToken"] = "token";
 export const sameRole: typeof Role = SharedRole;

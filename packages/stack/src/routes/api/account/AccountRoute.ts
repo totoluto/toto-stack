@@ -2,7 +2,6 @@ import type {Request, Response} from "express";
 import {BaseRoute} from "@server/routes/BaseRoute";
 import {sendError} from "@server/libs/ErrorHandler";
 import {ErrorCode} from "@shared/errorCodes";
-import {requiresMfa} from "@shared/roles";
 import {respond} from "@server/libs/utils/helpers";
 import {AuthService} from "@server/libs/security/AuthService";
 import type {AuthRateLimiter} from "@server/libs/security/AuthRateLimiter";
@@ -42,7 +41,8 @@ export class AccountRoute extends BaseRoute {
         this.get("/", async (req, res) => {
             rejectBearer(req);
             res.setHeader("Cache-Control", "no-store");
-            return respond(res, 200, "success", "Account settings", await userService.getAccount(this.currentUser(req).id, req.sessionID));
+            const {account, sessions} = await userService.getAccount(this.currentUser(req).id, req.sessionID);
+            return respond(res, 200, "success", "Account settings", {account: {...account, mfaRequired: this.authService.requiresMfa(account.roles)}, sessions});
         });
 
         // Changing the password also revokes the API key and every other session.
@@ -118,8 +118,8 @@ export class AccountRoute extends BaseRoute {
         });
 
         this.post("/mfa/disable", mfaDisableSchema, async (req, res, {password, token}) => {
-            if (requiresMfa(this.currentUser(req).roles)) {
-                return sendError(res, 403, "Owner and admin accounts must keep MFA enabled.", {code: ErrorCode.MFA_REQUIRED});
+            if (this.authService.requiresMfa(this.currentUser(req).roles)) {
+                return sendError(res, 403, "Your roles require MFA, so it can't be turned off.", {code: ErrorCode.MFA_REQUIRED});
             }
 
             const user = await confirmPassword(req, res, password);
