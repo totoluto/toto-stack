@@ -9,7 +9,7 @@ const DOCS_URL = "https://totoluto.github.io/toto-stack/";
 
 const FEATURES = [
   { icon: FaShieldAlt, title: "Secure by default", text: "Sessions, CSRF, rate limits and role-based access, with two-factor authentication required for owners and admins." },
-  { icon: FaKey, title: "Accounts built in", text: "First-run setup, user management, API keys and session revocation, ready on day one." },
+  { icon: FaKey, title: "Accounts built in", text: "First-run setup, user management, access tokens and session revocation, ready on day one." },
   { icon: FaCode, title: "Typed end to end", text: "TypeScript from the Prisma schema to the React client, with services wired by constructor injection." },
   { icon: FaTerminal, title: "Generators", text: "npx toto-cli add route or add service writes the file and registers it for you." },
   { icon: FaBell, title: "Notifications", text: "Email, Discord, Slack and Telegram handlers behind one service." },

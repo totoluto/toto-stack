@@ -2,9 +2,21 @@ import {useCallback, useEffect, useRef, useState} from "react";
 import {apiFetch} from "toto-stack/client";
 import {errorMessage} from "@client/lib/apiErrors";
 
+export type AccessToken = {
+    id: number;
+    name: string;
+    fullAccess: boolean;
+    roles: string[];
+    expiresAt: string | null;
+    idleDays: number | null;
+    lastUsedAt: string | null;
+    createdAt: string;
+};
+
 type AccountSnapshot = {
-    account: {id: number; username: string; roles: string[]; otpEnabled: boolean; mfaRequired: boolean; apiKeyEnabled: boolean};
+    account: {id: number; username: string; roles: string[]; otpEnabled: boolean; mfaRequired: boolean};
     sessions: {id: string; current: boolean; ipAddress: string | null; userAgent: string | null; createdAt: string; lastSeenAt: string; expiresAt: string}[];
+    tokens: AccessToken[];
 };
 
 export function useAccount() {

@@ -3,7 +3,7 @@ import {FaDesktop, FaMobileAlt, FaQuestionCircle, FaTabletAlt} from "react-icons
 import {apiFetch} from "toto-stack/client";
 import {useSubmit} from "@client/hooks/useSubmit";
 import {useAccount} from "@client/hooks/useAccount";
-import {CopyField} from "@client/components/CopyField";
+import {AccessTokensSettings, CreatedTokenNotice, type CreatedToken} from "@client/components/settings/AccessTokensSettings";
 
 function sessionDevice(userAgent: string | null) {
     const ua = userAgent ?? "";
@@ -47,57 +47,24 @@ function ActionForm({title, description, submitLabel, onSubmit, children}: {
 
 export function AccountSettings() {
     const {snapshot, loading, error, refresh} = useAccount();
-    const [apiKey, setApiKey] = useState("");
-    const [confirmRevoke, setConfirmRevoke] = useState(false);
-    const [revoked, setRevoked] = useState(false);
-    const revoke = useSubmit();
     const [selectedSession, setSelectedSession] = useState<string | null>(null);
     const [sessionRevoked, setSessionRevoked] = useState(false);
-    if (!snapshot) return <div className="plate-panel settings-card">{error ? <><p className="settings-feedback" role="alert">{error}</p><button className="settings-button" disabled={loading} type="button" onClick={() => void refresh()}>Retry</button></> : <p role="status">Loading account…</p>}</div>;
-    return <div className="settings-stack"><ActionForm title="Password" description="Use a unique password of 10–256 characters. Updating it signs out other sessions and revokes your API key." submitLabel="Update password" onSubmit={async form => {
+    const [createdToken, setCreatedToken] = useState<CreatedToken | null>(null);
+    if (!snapshot) return <div className="plate-panel settings-card">{createdToken && <CreatedTokenNotice created={createdToken} onDone={() => setCreatedToken(null)}/>}{error ? <><p className="settings-feedback" role="alert">{error}</p><button className="settings-button" disabled={loading} type="button" onClick={() => void refresh()}>Retry</button></> : <p role="status">Loading account…</p>}</div>;
+    return <div className="settings-stack"><ActionForm title="Password" description="Use a unique password of 10–256 characters. Updating it signs out other sessions and deletes your access tokens." submitLabel="Update password" onSubmit={async form => {
         const data = new FormData(form);
         if (data.get("newPassword") !== data.get("confirmPassword")) throw new Error("The new passwords do not match.");
         await apiFetch("/api/account/password", {method: "POST", body: JSON.stringify({currentPassword: data.get("currentPassword"), newPassword: data.get("newPassword")})});
-        setApiKey("");
-        setConfirmRevoke(false);
         setSelectedSession(null);
+        setCreatedToken(null);
         await refresh();
-        return "Password updated. Other sessions are signed out and your API key is revoked.";
+        return "Password updated. Other sessions are signed out and your access tokens are deleted.";
     }}>
         <label>Current password<input name="currentPassword" type="password" autoComplete="current-password" required maxLength={256}/></label>
         <label>New password<input name="newPassword" type="password" autoComplete="new-password" required minLength={10} maxLength={256}/></label>
         <label>Confirm new password<input name="confirmPassword" type="password" autoComplete="new-password" required minLength={10} maxLength={256}/></label>
     </ActionForm>
-        <div className="plate-panel settings-stack settings-key-card">
-            <ActionForm title="API key" description="Generate a key for API access. This immediately replaces any previous key. Copy it somewhere safe: it is only shown once and is never saved in your browser." submitLabel="Generate API key" onSubmit={async form => {
-                const {apiKey: nextKey} = await apiFetch<{apiKey: string}>("/api/account/api-key", {method: "POST", body: JSON.stringify({password: new FormData(form).get("password")})});
-                setApiKey(nextKey);
-                setRevoked(false);
-                await refresh();
-                return "";
-            }}>
-                <label>Password for API key<input name="password" type="password" autoComplete="current-password" required maxLength={256}/></label>
-            </ActionForm>
-            <div className="settings-key-controls">
-                <p>{snapshot.account.apiKeyEnabled ? "API key configured." : "No API key configured."}</p>
-                {apiKey && <div className="settings-secret"><p className="settings-feedback success" role="status">API key generated. Save it before leaving this page.</p><CopyField label="New API key" value={apiKey}/><button className="settings-button secondary" type="button" onClick={() => setApiKey("")}>Hide API key</button></div>}
-                {confirmRevoke ? <div className="settings-confirm">
-                    <p>Revoke your API key? Applications using it will lose access immediately.</p>
-                    <div className="settings-actions">
-                        <button className="settings-button settings-danger" type="button" disabled={revoke.loading} onClick={() => void revoke.run(async () => {
-                            await apiFetch("/api/account/api-key", {method: "DELETE"});
-                            setApiKey("");
-                            setRevoked(true);
-                            setConfirmRevoke(false);
-                            await refresh();
-                        })}>{revoke.loading ? "Revoking…" : "Confirm revoke key"}</button>
-                        <button className="settings-button secondary" type="button" disabled={revoke.loading} onClick={() => setConfirmRevoke(false)}>Cancel</button>
-                    </div>
-                </div> : snapshot.account.apiKeyEnabled && <button className="settings-button secondary" type="button" onClick={() => {setConfirmRevoke(true); setRevoked(false);}}>Revoke API key</button>}
-                {revoke.error && <p className="settings-feedback" role="alert">{revoke.error}</p>}
-                {revoked && <p className="settings-feedback success" role="status">API key revoked.</p>}
-            </div>
-        </div>
+        <AccessTokensSettings tokens={snapshot.tokens} roles={snapshot.account.roles} created={createdToken} onCreated={setCreatedToken} onChange={refresh}/>
         <article className="plate-panel settings-card">
             <div className="settings-card-heading"><h2>Sessions</h2><p>Review your signed-in devices. Revoke any other session you no longer recognize.</p></div>
             <ul className="settings-session-list">
