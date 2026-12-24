@@ -1,5 +1,11 @@
 # toto-stack
 
+## 3.1.0
+
+### Minor Changes
+
+- `req.user.token` (`{id, fullAccess}`) marks requests authenticated by an access token, also in `GET /api/auth/me`. Apps with permissions that don't come from roles, such as per-record grants, can leave them out for limited tokens. [#83](https://github.com/totoluto/toto-stack/pull/83) by [@totoluto](https://github.com/totoluto)
+
 ## 3.0.0
 
 ### Major Changes
