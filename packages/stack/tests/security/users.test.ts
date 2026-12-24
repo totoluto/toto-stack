@@ -2,7 +2,7 @@ import {afterEach, beforeEach, describe, expect, it, vi} from "vitest";
 import request from "supertest";
 import {createServer, type Server} from "toto-stack";
 import {createFakePrisma} from "../fakePrisma";
-import {advanceClock, agentFor, enableMfa, postJson, signIn} from "../helpers";
+import {advanceClock, agentFor, enableMfa, postJson, signIn, issueToken} from "../helpers";
 
 const ACTOR_PASSWORD = "owner-password-123";
 const NEW_PASSWORD = "member-password-123";
@@ -20,7 +20,7 @@ describe("user management password confirmation", () => {
         app = await server.createApp();
         const owner = await server.services.userService.createUser("owner", ACTOR_PASSWORD, ["owner"]);
         ownerSecret = await enableMfa(server.services, owner.id);
-        key = await server.services.userService.issueApiKey(owner.id);
+        key = await issueToken(server.services, owner.id);
     });
     afterEach(async () => {
         vi.restoreAllMocks();
@@ -104,7 +104,7 @@ describe("user management password confirmation", () => {
 
     it("shares the password confirmation budget with account operations", async () => {
         for (let i = 0; i < 10; i++) {
-            const failed = await request(app).post("/api/account/api-key").set("Authorization", `Bearer ${key}`).send({password: NEW_PASSWORD});
+            const failed = await request(app).post("/api/account/revoke-session").set("Authorization", `Bearer ${key}`).send({password: NEW_PASSWORD, sessionID: "none"});
             expect(failed.status).toBe(403);
         }
         const member = await server.services.userService.createUser("member", NEW_PASSWORD);
@@ -128,7 +128,7 @@ describe("user management password confirmation", () => {
         }
         const deleted = await request(app).delete(`/api/users/${member.id}`).set("Authorization", `Bearer ${key}`).send({currentPassword: ACTOR_PASSWORD});
         expect(deleted.status).toBe(429);
-        const account = await request(app).post("/api/account/api-key").set("Authorization", `Bearer ${key}`).send({password: ACTOR_PASSWORD});
+        const account = await request(app).post("/api/account/revoke-session").set("Authorization", `Bearer ${key}`).send({password: ACTOR_PASSWORD, sessionID: "none"});
         expect(account.status).toBe(429);
         expect(await server.services.userService.getSessionUser(member.id)).not.toBeNull();
     });
@@ -140,7 +140,7 @@ describe("user management password confirmation", () => {
             expect(failed.status).toBe(403);
         }
         const owner = await server.services.userService.getByUsername("owner");
-        key = await server.services.userService.issueApiKey(owner!.id);
+        key = await issueToken(server.services, owner!.id);
         const blocked = await request(app).post("/api/users").set("Authorization", `Bearer ${key}`).set("X-Forwarded-For", "192.0.2.99")
             .send({username: "member", password: NEW_PASSWORD, currentPassword: ACTOR_PASSWORD});
         expect(blocked.status).toBe(429);
@@ -156,7 +156,7 @@ describe("user management password confirmation", () => {
         for (let actor = 0; actor < 4; actor++) {
             const owner = await server.services.userService.createUser(`owner-${actor}`, ACTOR_PASSWORD, ["owner"]);
             await enableMfa(server.services, owner.id);
-            const actorKey = await server.services.userService.issueApiKey(owner.id);
+            const actorKey = await issueToken(server.services, owner.id);
             for (let attempt = 0; attempt < 5; attempt++) {
                 const duplicate = await request(app).post("/api/users").set("Authorization", `Bearer ${actorKey}`)
                     .send({username: "owner", password: NEW_PASSWORD, currentPassword: ACTOR_PASSWORD});

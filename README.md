@@ -16,7 +16,7 @@
 
 ## What you get
 
-- **Sign-in done right.** First-run owner setup, Argon2id passwords, TOTP two-factor authentication (required for owners and admins), API keys and session revocation.
+- **Sign-in done right.** First-run owner setup, Argon2id passwords, TOTP two-factor authentication (required for owners and admins), access tokens and session revocation.
 - **Secure by default.** Prisma-backed sessions with idle and absolute timeouts, CSRF protection, an origin allowlist, helmet/CSP and rate limits.
 - **Roles and users.** Owner/admin hierarchy plus your own roles, built-in user management, role-aware React navigation.
 - **Plain constructor injection.** Routes and services take what they need; `createServer()` wires them, fully typed.

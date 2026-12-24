@@ -1,19 +1,14 @@
-import crypto from "node:crypto";
 import {Role} from "@shared/roles";
 import {PrismaUserType} from "@shared/types/user";
 import {
-    ACCOUNT_SELECT, ACCOUNT_SESSION_SELECT, SESSION_USER_SELECT,
-    StackPrismaClient, type StackAccountSessionRow, type StackSessionUser,
+    ACCOUNT_SESSION_SELECT, SESSION_USER_SELECT,
+    StackPrismaClient, type StackAccountSessionRow, type StackSessionUser, type StackTransactionClient,
 } from "@server/libs/prisma/StackPrismaClient";
 import {PasswordHasher, PasswordHasherOptions} from "@server/libs/security/PasswordHasher";
 import {AppError} from "@server/libs/ErrorHandler";
 import {Logger} from "@server/libs/Logger";
 import {ErrorCode} from "@shared/errorCodes";
 import {opaqueSessionId} from "@server/libs/security/sessionId";
-
-/** Recognisable prefix of API keys (secret scanners can match `toto_` + 43 base64url characters). */
-export const API_KEY_PREFIX = "toto_";
-const API_KEY_PATTERN = /^toto_[A-Za-z0-9_-]{43}$/;
 
 const INCLUDE_ROLES = {roles: {include: {role: true}}} as const;
 
@@ -27,7 +22,20 @@ export type FirstOwnerInput = {
     otpLastUsedStep: number;
 };
 
-/** User accounts, credentials and API keys. */
+/**
+ * Locks the user's row until the transaction ends, so writes that start with it
+ * run one after the other. Call it first: MariaDB takes a transaction's read
+ * snapshot at its first plain read, so reads after the lock see what the
+ * previous holder committed. With `passwordHash`, only while the user still has
+ * that password. Returns false if not (or the user doesn't exist).
+ */
+export async function lockUser(tx: StackTransactionClient, userId: number, passwordHash?: string): Promise<boolean> {
+    const where = passwordHash === undefined ? {id: userId} : {id: userId, password: passwordHash};
+    const {count} = await tx.user.updateMany({where, data: {updatedAt: new Date()}});
+    return count > 0;
+}
+
+/** User accounts and their credentials (access tokens: AccessTokenService). */
 export class UserService {
     private readonly hasher: PasswordHasher;
     private readonly logger = new Logger("UserService");
@@ -36,16 +44,12 @@ export class UserService {
         this.hasher = new PasswordHasher(hashing);
     }
 
-    public hashApiKey(apiKey: string): string {
-        return crypto.createHash("sha256").update(apiKey).digest("base64url");
-    }
-
     public hashPassword(password: string): Promise<string> {
         return this.hasher.hash(password);
     }
 
     /**
-     * Creates a user without an API key (users issue their own keys).
+     * Creates a user (without access tokens; users create their own).
      * Throws AppError(409) when the username is taken.
      */
     public async createUser(username: string, password: string, roles: readonly Role[] = []): Promise<PrismaUserType> {
@@ -109,7 +113,7 @@ export class UserService {
         }
     }
 
-    /** Deletes a user (cascading roles and sessions). Returns false if it no longer exists (e.g. a concurrent delete). */
+    /** Deletes a user (cascading roles, sessions and tokens). Returns false if it no longer exists (e.g. a concurrent delete). */
     public async deleteUser(userID: number): Promise<boolean> {
         try {
             await this.prisma.user.delete({where: {id: userID}, include: {roles: true}});
@@ -126,14 +130,23 @@ export class UserService {
      * Replaces a user's roles in one transaction and returns the updated user,
      * or null if the user doesn't exist. Sessions pick the change up on their
      * next request, since roles are loaded per request.
+     *
+     * Only removed roles are deleted: a kept role keeps its UserRole row, and
+     * with it the access tokens that use it (they cascade from that row).
      */
     public async setRoles(userID: number, roles: readonly Role[]): Promise<StackSessionUser | null> {
         return this.prisma.$transaction(async tx => {
-            if (!(await tx.user.findUnique({where: {id: userID}, select: SESSION_USER_SELECT}))) return null;
+            // Concurrent replacements would otherwise both diff against the same old roles and merge.
+            if (!(await lockUser(tx, userID))) return null;
 
-            await tx.userRole.deleteMany({where: {userId: userID}});
-            for (const role of new Set(roles)) {
-                await tx.userRole.create({data: {user: {connect: {id: userID}}, role: {connect: {name: role}}}});
+            const wanted = new Set<string>(roles);
+            const current = await tx.userRole.findMany({where: {userId: userID}, select: {id: true, role: {select: {name: true}}}});
+            const removed = current.filter(({role}) => !wanted.has(role.name)).map(({id}) => id);
+            if (removed.length > 0) await tx.userRole.deleteMany({where: {id: {in: removed}}});
+
+            const kept = new Set(current.map(({role}) => role.name));
+            for (const role of wanted) {
+                if (!kept.has(role)) await tx.userRole.create({data: {user: {connect: {id: userID}}, role: {connect: {name: role}}}});
             }
 
             return tx.user.findUnique({where: {id: userID}, select: SESSION_USER_SELECT});
@@ -157,7 +170,7 @@ export class UserService {
 
     /** Safe account details and active session handles for the signed-in browser. */
     public async getAccount(userId: number, currentSessionId: string) {
-        const user = await this.prisma.user.findUniqueOrThrow({where: {id: userId}, select: ACCOUNT_SELECT}).catch(err => {
+        const user = await this.prisma.user.findUniqueOrThrow({where: {id: userId}, select: SESSION_USER_SELECT}).catch(err => {
             if (typeof err === "object" && err !== null && err.code === "P2025") {
                 throw new AppError(401, "Unauthorized access.", {code: ErrorCode.UNAUTHORIZED});
             }
@@ -169,21 +182,9 @@ export class UserService {
             orderBy: {lastSeenAt: "desc"},
         }) as StackAccountSessionRow[]; // Exactly the ACCOUNT_SESSION_SELECT projection above.
         return {
-            account: {id: user.id, username: user.username, roles: user.roles.map(({role}) => role.name), otpEnabled: user.otpEnabled, apiKeyEnabled: user.apiKey !== null},
+            account: {id: user.id, username: user.username, roles: user.roles.map(({role}) => role.name), otpEnabled: user.otpEnabled},
             sessions: sessions.map(({id, ...metadata}) => ({...metadata, id: opaqueSessionId(id), current: id === currentSessionId})),
         };
-    }
-
-    /**
-     * Looks a Bearer key up by its SHA-256 (unique index); loads no credential
-     * columns. Malformed keys never reach the database.
-     */
-    public async getByApiKey(apiKey: string): Promise<StackSessionUser | null> {
-        if (!API_KEY_PATTERN.test(apiKey)) {
-            return null;
-        }
-
-        return this.prisma.user.findUnique({where: {apiKey: this.hashApiKey(apiKey)}, select: SESSION_USER_SELECT});
     }
 
     public async hasAnyUsers(): Promise<boolean> {
@@ -214,8 +215,9 @@ export class UserService {
         if (valid && needsRehash) {
             try {
                 const upgraded = await this.hasher.hash(password);
-                await this.prisma.user.update({where: {id: user.id}, data: {password: upgraded}});
-                user.password = upgraded;
+                // Only over the hash just verified: a password change in between must not be undone.
+                const {count} = await this.prisma.user.updateMany({where: {id: user.id, password: user.password}, data: {password: upgraded}});
+                if (count === 1) user.password = upgraded;
             } catch (err) {
                 // The login itself succeeded; the next one retries the upgrade.
                 this.logger.warn(`Could not upgrade the password hash of user ${user.id}: ${err instanceof Error ? err.message : String(err)}`);
@@ -230,26 +232,18 @@ export class UserService {
         return this.hasher.verifyDummy(password);
     }
 
-    /** Sets a new password and revokes the user's API key (a credential change invalidates derived credentials). */
-    public async updatePassword(userId: number, newPassword: string): Promise<void> {
-        const password = await this.hasher.hash(newPassword);
-        await this.prisma.user.update({where: {id: userId}, data: {password, apiKey: null}});
-    }
-
     /**
-     * Issues a new API key for the user, replacing any previous one. The
-     * plaintext (`toto_` + 32 random bytes, base64url) is returned once; only
-     * its SHA-256 is stored.
+     * Sets a new password and, in the same transaction, deletes the user's
+     * access tokens and signs out their sessions except `keepSessionId`: a
+     * failure can't leave old credentials working after the change.
      */
-    public async issueApiKey(userId: number): Promise<string> {
-        const plainApiKey = `${API_KEY_PREFIX}${crypto.randomBytes(32).toString("base64url")}`;
-        await this.prisma.user.update({where: {id: userId}, data: {apiKey: this.hashApiKey(plainApiKey)}});
-
-        return plainApiKey;
-    }
-
-    public async revokeApiKey(userId: number): Promise<void> {
-        await this.prisma.user.update({where: {id: userId}, data: {apiKey: null}});
+    public async updatePassword(userId: number, newPassword: string, keepSessionId?: string): Promise<void> {
+        const password = await this.hasher.hash(newPassword);
+        await this.prisma.$transaction(async tx => {
+            await tx.user.update({where: {id: userId}, data: {password}});
+            await tx.accessToken.deleteMany({where: {userId}});
+            await tx.session.deleteMany({where: otherSessions(userId, keepSessionId)});
+        });
     }
 
     /**
@@ -273,19 +267,32 @@ export class UserService {
     }
 
     /** Enables MFA with an enrolled secret. Returns false if MFA was already enabled (e.g. a concurrent enrollment). */
-    public async enableMfa(userId: number, otpSecret: string, otpLastUsedStep: number): Promise<boolean> {
-        const {count} = await this.prisma.user.updateMany({
-            where: {id: userId, otpEnabled: false},
-            data: {otpEnabled: true, otpSecret, otpLastUsedStep},
-        });
+    /**
+     * Turns MFA on (unless it already is) and, in the same transaction, signs
+     * out the user's sessions except `keepSessionId`, which were established
+     * without the second factor. Returns false if MFA was on already.
+     */
+    public async enableMfa(userId: number, otpSecret: string, otpLastUsedStep: number, keepSessionId?: string): Promise<boolean> {
+        return this.prisma.$transaction(async tx => {
+            const {count} = await tx.user.updateMany({
+                where: {id: userId, otpEnabled: false},
+                data: {otpEnabled: true, otpSecret, otpLastUsedStep},
+            });
+            if (count !== 1) return false;
 
-        return count === 1;
+            await tx.session.deleteMany({where: otherSessions(userId, keepSessionId)});
+            return true;
+        });
     }
 
-    public async disableMfa(userId: number): Promise<void> {
-        await this.prisma.user.update({
-            where: {id: userId},
-            data: {otpEnabled: false, otpSecret: null, otpLastUsedStep: null},
+    /** Turns MFA off and, in the same transaction, signs out the user's sessions except `keepSessionId`. */
+    public async disableMfa(userId: number, keepSessionId?: string): Promise<void> {
+        await this.prisma.$transaction(async tx => {
+            await tx.user.update({
+                where: {id: userId},
+                data: {otpEnabled: false, otpSecret: null, otpLastUsedStep: null},
+            });
+            await tx.session.deleteMany({where: otherSessions(userId, keepSessionId)});
         });
     }
 
@@ -305,13 +312,12 @@ export class UserService {
     }
 
     public async revokeOtherSessions(userId: number, keepSessionId?: string): Promise<void> {
-        await this.prisma.session.deleteMany({
-            where: {
-                userId,
-                ...(keepSessionId ? {id: {not: keepSessionId}} : {}),
-            },
-        });
+        await this.prisma.session.deleteMany({where: otherSessions(userId, keepSessionId)});
     }
+}
+
+function otherSessions(userId: number, keepSessionId?: string) {
+    return keepSessionId ? {userId, id: {not: keepSessionId}} : {userId};
 }
 
 function isUniqueViolation(err: unknown): boolean {

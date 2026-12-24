@@ -6,7 +6,7 @@ import {AppError, sendError} from "@server/libs/ErrorHandler";
 import {ErrorCode} from "@shared/errorCodes";
 
 export type RouteOptions = {
-    /** Require an authenticated user (session or Bearer API key). Default: true. */
+    /** Require an authenticated user (session or Bearer access token). Default: true. */
     auth?: boolean;
     /**
      * The user needs at least one of these roles (see hasAnyRole: owner

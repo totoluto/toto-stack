@@ -2,7 +2,7 @@
 import type {SessionData} from "express-session";
 import {BaseRoute, createServer, requiresMfa, Role} from "toto-stack";
 import {GotifyHandler} from "toto-stack";
-import type {NotificationChannelType, NotificationOverview, Request, Response, StackConfig, StackServices, UserService} from "toto-stack";
+import type {AccessTokenSummary, NotificationChannelType, NotificationOverview, Request, Response, StackConfig, StackServices, UserService} from "toto-stack";
 
 class Greeter {
     constructor(private readonly users: UserService) {}
@@ -55,6 +55,12 @@ export const overviewEvents = (overview: NotificationOverview): string[] => over
 
 // App roles can require MFA like owner and admin; the shared check takes the resolved list
 createServer({prisma, roles: ["docker-admin"], security: {mfaRoles: ["docker-admin"]}});
+
+// Access tokens: all or some of the user's roles, and an expiry
+export const listTokens = async (services: StackServices): Promise<AccessTokenSummary[]> => {
+    await services.accessTokenService.create(1, {name: "CI", fullAccess: false, roles: ["editor"], expiresAt: null, idleDays: 90});
+    return services.accessTokenService.list(1);
+};
 export const mustEnroll: boolean = requiresMfa(["docker-admin"], ["owner", "admin", "docker-admin"]);
 
 // express-session augmentation survives in the d.ts

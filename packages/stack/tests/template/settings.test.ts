@@ -13,7 +13,7 @@ vi.mock("@client/components/settings/ServiceSettings", () => ({ServiceSettings: 
 afterEach(cleanup);
 beforeEach(() => {
     vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({status: "success", data: {
-        account: {id: 1, username: "alice", roles: [], otpEnabled: false, apiKeyEnabled: false}, sessions: [],
+        account: {id: 1, username: "alice", roles: [], otpEnabled: false, mfaRequired: false}, sessions: [], tokens: [],
     }}))));
 });
 function show(roles: string[], entry = "/admin/settings") {

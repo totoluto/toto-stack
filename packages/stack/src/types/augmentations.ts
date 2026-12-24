@@ -36,6 +36,7 @@ declare module "express-session" {
         setup?: {
             username: string;
             passwordHash: string;
+            /** The TOTP secret, sealed with OTP_ENCRYPTION_KEY when set (MfaService.sealSecret). */
             secret: string;
             tokenFingerprint: string;
             expiresAt: number;
@@ -44,6 +45,7 @@ declare module "express-session" {
         /** Password verified for an owner/admin without MFA: enrollment required before sign-in (epoch-ms expiry). */
         mfaEnrollment?: {
             userId: SessionUserType['id'];
+            /** The TOTP secret, sealed with OTP_ENCRYPTION_KEY when set (MfaService.sealSecret). */
             secret: string;
             expiresAt: number;
             /** Fingerprint of the password hash the login was verified against. */
@@ -52,6 +54,7 @@ declare module "express-session" {
 
         /** MFA enrollment of the signed-in user in progress (epoch-ms expiry). */
         mfaSetup?: {
+            /** The TOTP secret, sealed with OTP_ENCRYPTION_KEY when set (MfaService.sealSecret). */
             secret: string;
             expiresAt: number;
         };

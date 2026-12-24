@@ -1,7 +1,7 @@
 import {afterEach, describe, expect, it, vi} from "vitest";
 import request from "supertest";
 import type {NotificationChannelType, NotificationPayload, StackConfig} from "toto-stack";
-import {createTestContext, enableMfa} from "./helpers";
+import {createTestContext, enableMfa, issueToken} from "./helpers";
 import {captureLogs} from "./correctness/support";
 
 const KEY = "4f1c2b0e9d8a7c6b5a4f3e2d1c0b9a8f7e6d5c4b3a2f1e0d9c8b7a6f5e4d3c2b";
@@ -37,7 +37,7 @@ async function setup(config: Partial<Omit<StackConfig, "prisma">> = {}, extraFie
     const member = await userService.createUser("member", "a-long-password", []);
     const other = await userService.createUser("other", "a-long-password", []);
     const as = async (id: number) => {
-        const key = await userService.issueApiKey(id);
+        const key = await issueToken(server.services, id);
         const auth = (req: request.Test) => req.set("Authorization", `Bearer ${key}`);
         return {
             get: (path: string) => auth(request(app).get(path)),

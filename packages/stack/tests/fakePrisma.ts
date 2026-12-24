@@ -42,7 +42,6 @@ export type UserRow = {
     password: string;
     createdAt: Date;
     updatedAt: Date;
-    apiKey: string | null;
     otpSecret: string | null;
     otpEnabled: boolean;
     otpLastUsedStep: number | null;
@@ -60,6 +59,18 @@ export type SessionRow = {
     expiresAt: Date;
 };
 export type SetupLockRow = {id: number; userId: number; createdAt: Date};
+export type AccessTokenRow = {
+    id: number;
+    userId: number;
+    name: string;
+    tokenHash: string;
+    fullAccess: boolean;
+    expiresAt: Date | null;
+    idleDays: number | null;
+    lastUsedAt: Date | null;
+    createdAt: Date;
+};
+export type AccessTokenRoleRow = {tokenId: number; userRoleId: number};
 export type NotificationChannelRow = {
     id: number;
     userId: number | null;
@@ -86,6 +97,8 @@ export type RoleResult = RoleRow & {users: UserRoleResult[]};
 export type SessionResult = SessionRow & {user: UserResult | null};
 export type SetupLockResult = SetupLockRow & {user: UserResult};
 export type NotificationChannelResult = NotificationChannelRow & {user: UserResult | null};
+export type AccessTokenResult = AccessTokenRow & {user: UserResult; roles: AccessTokenRoleResult[]};
+export type AccessTokenRoleResult = AccessTokenRoleRow & {token: AccessTokenResult; userRole: UserRoleResult};
 
 /** Query arguments: loosely typed here, checked at runtime against what Prisma accepts. */
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -115,11 +128,13 @@ export type FakeTransactionClient = {
     session: FakeDelegate<SessionResult>;
     setupLock: FakeDelegate<SetupLockResult>;
     notificationChannel: FakeDelegate<NotificationChannelResult>;
+    accessToken: FakeDelegate<AccessTokenResult>;
+    accessTokenRole: FakeDelegate<AccessTokenRoleResult>;
 };
 
 /* ---------------------------------------------------------------- schema */
 
-type ModelName = "user" | "userRole" | "role" | "session" | "setupLock" | "notificationChannel";
+type ModelName = "user" | "userRole" | "role" | "session" | "setupLock" | "notificationChannel" | "accessToken" | "accessTokenRole";
 
 type FieldDef = {
     kind: "int" | "string" | "boolean" | "datetime" | "json";
@@ -161,17 +176,17 @@ const MODELS: Record<ModelName, ModelDef> = {
             password: {kind: "string", maxLength: VARCHAR},
             createdAt: {kind: "datetime", default: now},
             updatedAt: {kind: "datetime", updatedAt: true},
-            apiKey: {kind: "string", optional: true, maxLength: VARCHAR},
             otpSecret: {kind: "string", optional: true, maxLength: VARCHAR},
             otpEnabled: {kind: "boolean", default: () => false},
             otpLastUsedStep: {kind: "int", optional: true},
         },
-        unique: [["id"], ["username"], ["apiKey"]],
+        unique: [["id"], ["username"]],
         relations: {
             roles: {model: "userRole", list: true, from: "id", to: "userId"},
             sessions: {model: "session", list: true, from: "id", to: "userId"},
             setupLock: {model: "setupLock", list: false, from: "id", to: "userId"},
             notificationChannels: {model: "notificationChannel", list: true, from: "id", to: "userId"},
+            accessTokens: {model: "accessToken", list: true, from: "id", to: "userId"},
         },
     },
     userRole: {
@@ -185,6 +200,7 @@ const MODELS: Record<ModelName, ModelDef> = {
         relations: {
             user: {model: "user", list: false, from: "userId", to: "id"},
             role: {model: "role", list: false, from: "roleId", to: "id"},
+            tokens: {model: "accessTokenRole", list: true, from: "id", to: "userRoleId"},
         },
     },
     role: {
@@ -249,6 +265,37 @@ const MODELS: Record<ModelName, ModelDef> = {
             user: {model: "user", list: false, from: "userId", to: "id"},
         },
     },
+    accessToken: {
+        name: "AccessToken",
+        fields: {
+            id: {kind: "int", autoincrement: true},
+            userId: {kind: "int"},
+            name: {kind: "string", maxLength: 100},
+            tokenHash: {kind: "string", maxLength: VARCHAR},
+            fullAccess: {kind: "boolean", default: () => false},
+            expiresAt: {kind: "datetime", optional: true},
+            idleDays: {kind: "int", optional: true},
+            lastUsedAt: {kind: "datetime", optional: true},
+            createdAt: {kind: "datetime", default: now},
+        },
+        unique: [["id"], ["tokenHash"]],
+        relations: {
+            user: {model: "user", list: false, from: "userId", to: "id"},
+            roles: {model: "accessTokenRole", list: true, from: "id", to: "tokenId"},
+        },
+    },
+    accessTokenRole: {
+        name: "AccessTokenRole",
+        fields: {
+            tokenId: {kind: "int"},
+            userRoleId: {kind: "int"},
+        },
+        unique: [["tokenId", "userRoleId"]],
+        relations: {
+            token: {model: "accessToken", list: false, from: "tokenId", to: "id"},
+            userRole: {model: "userRole", list: false, from: "userRoleId", to: "id"},
+        },
+    },
 };
 
 /** Foreign keys (all reference `id`, all ON DELETE CASCADE). */
@@ -258,6 +305,9 @@ const FOREIGN_KEYS: {model: ModelName; field: string; references: ModelName; nam
     {model: "session", field: "userId", references: "user", name: "Session_userId_fkey"},
     {model: "setupLock", field: "userId", references: "user", name: "SetupLock_userId_fkey"},
     {model: "notificationChannel", field: "userId", references: "user", name: "NotificationChannel_userId_fkey"},
+    {model: "accessToken", field: "userId", references: "user", name: "AccessToken_userId_fkey"},
+    {model: "accessTokenRole", field: "tokenId", references: "accessToken", name: "AccessTokenRole_tokenId_fkey"},
+    {model: "accessTokenRole", field: "userRoleId", references: "userRole", name: "AccessTokenRole_userRoleId_fkey"},
 ];
 
 const MODEL_NAMES = Object.keys(MODELS) as ModelName[];
@@ -876,6 +926,8 @@ export function createFakePrisma(options: FakePrismaOptions = {}) {
         session: delegate("session") as unknown as FakeDelegate<SessionResult>,
         setupLock: delegate("setupLock") as unknown as FakeDelegate<SetupLockResult>,
         notificationChannel: delegate("notificationChannel") as unknown as FakeDelegate<NotificationChannelResult>,
+        accessToken: delegate("accessToken") as unknown as FakeDelegate<AccessTokenResult>,
+        accessTokenRole: delegate("accessTokenRole") as unknown as FakeDelegate<AccessTokenRoleResult>,
         $transaction,
         async $connect(): Promise<void> {},
         async $disconnect(): Promise<void> {},

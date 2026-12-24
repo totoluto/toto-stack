@@ -13,8 +13,6 @@ model User {
   password             String
   createdAt            DateTime              @default(now())
   updatedAt            DateTime              @updatedAt
-  /// SHA-256 of the user's API key; null until the user issues one
-  apiKey               String?               @unique
   /// Base32 TOTP secret, or "enc:v1:..." when OTP_ENCRYPTION_KEY is set
   otpSecret            String?
   otpEnabled           Boolean               @default(false)
@@ -24,6 +22,7 @@ model User {
   sessions             Session[]
   setupLock            SetupLock?
   notificationChannels NotificationChannel[]
+  accessTokens         AccessToken[]
 }
 
 model UserRole {
@@ -31,8 +30,9 @@ model UserRole {
   userId Int
   roleId Int
 
-  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
-  role Role @relation(fields: [roleId], references: [id], onDelete: Cascade)
+  user   User              @relation(fields: [userId], references: [id], onDelete: Cascade)
+  role   Role              @relation(fields: [roleId], references: [id], onDelete: Cascade)
+  tokens AccessTokenRole[]
 
   @@unique([userId, roleId])
   @@index([roleId])
@@ -96,4 +96,38 @@ model NotificationChannel {
   updatedAt       DateTime  @updatedAt
 
   @@index([userId])
+}
+
+/// A Bearer credential of a user (scripts, CI, devices). Removed with its user
+/// and when the user's password changes.
+model AccessToken {
+  id         Int               @id @default(autoincrement())
+  userId     Int
+  user       User              @relation(fields: [userId], references: [id], onDelete: Cascade)
+  name       String            @db.VarChar(100)
+  /// SHA-256 of the token (base64url); the plaintext is shown once
+  tokenHash  String            @unique
+  /// All of the user's roles, also ones granted later; otherwise only `roles`
+  fullAccess Boolean           @default(false)
+  roles      AccessTokenRole[]
+  /// null: never expires
+  expiresAt  DateTime?
+  /// Set: `expiresAt` moves to last use + this many days (device tokens)
+  idleDays   Int?
+  lastUsedAt DateTime?
+  createdAt  DateTime          @default(now())
+
+  @@index([userId])
+}
+
+/// A role a token may use. It points at the user's own role, so taking the
+/// role from the user (or deleting the role) removes it from the token too.
+model AccessTokenRole {
+  tokenId    Int
+  userRoleId Int
+  token      AccessToken @relation(fields: [tokenId], references: [id], onDelete: Cascade)
+  userRole   UserRole    @relation(fields: [userRoleId], references: [id], onDelete: Cascade)
+
+  @@id([tokenId, userRoleId])
+  @@index([userRoleId])
 }

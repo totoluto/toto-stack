@@ -17,7 +17,7 @@ const READS = new Set(["findUnique", "findFirst", "findMany", "count", "$queryRa
 export function countingPrisma() {
     const calls: string[] = [];
 
-    const delegate = <M extends "user" | "role" | "session" | "setupLock">(model: M) =>
+    const delegate = <M extends "user" | "role" | "session" | "setupLock" | "accessToken">(model: M) =>
         new Proxy(fakePrisma[model], {
             get(target, method: string) {
                 const value = (target as Record<string, unknown>)[method];
@@ -35,6 +35,7 @@ export function countingPrisma() {
         role: delegate("role"),
         session: delegate("session"),
         setupLock: delegate("setupLock"),
+        accessToken: delegate("accessToken"),
         $queryRaw: (...args: Parameters<typeof fakePrisma.$queryRaw>) => {
             calls.push("$queryRaw");
             return fakePrisma.$queryRaw(...args);

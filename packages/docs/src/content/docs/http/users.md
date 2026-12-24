@@ -30,7 +30,7 @@ Body:
 
 | Response | When |
 |---|---|
-| 201 `data: {user: {id, username, roles}}` | Created, without MFA and without an API key. Users issue their own key. |
+| 201 `data: {user: {id, username, roles}}` | Created, without MFA and without access tokens. Users create their own. |
 | 400 `VALIDATION_FAILED` | Invalid body, including missing `currentPassword`, or an unknown role. |
 | 403 `PASSWORD_CONFIRMATION_FAILED` | Wrong actor password. |
 | 403 `ROLE_NOT_GRANTABLE` | Only an owner may grant `owner` or `admin`. |

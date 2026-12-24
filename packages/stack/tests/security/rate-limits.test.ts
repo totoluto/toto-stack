@@ -310,13 +310,13 @@ describe("re-authentication and CSRF endpoint limits (H9, M4)", () => {
 
         const statuses: number[] = [];
         for (let i = 0; i < 11; i++) {
-            statuses.push((await postJson(carol, "/api/account/api-key", {password: `wrong-${i}`})).status);
+            statuses.push((await postJson(carol, "/api/account/tokens", {password: `wrong-${i}`, name: "CI", fullAccess: true, roles: [], expiresAt: null, idleDays: null})).status);
         }
 
         expect(statuses.slice(0, 10).every(status => status === 403)).toBe(true);
         expect(statuses[10]).toBe(429);
         // The correct password is refused too until the window ends (each check costs a hash)
-        const res = await postJson(carol, "/api/account/api-key", {password: "carol-password-1"});
+        const res = await postJson(carol, "/api/account/tokens", {password: "carol-password-1", name: "CI", fullAccess: true, roles: [], expiresAt: null, idleDays: null});
         expect(res.status).toBe(429);
         expect(res.body.code).toBe("RATE_LIMITED");
         expect(Number(res.headers["retry-after"])).toBeGreaterThan(0);

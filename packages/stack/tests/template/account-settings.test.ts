@@ -12,28 +12,33 @@ const otherSession = {...currentSession, id: "opaque/handle:do-not-parse", curre
 let sessionsRevoked = false;
 let failure = false;
 let accountFailure = false;
-let apiKeyEnabled = false;
+type Token = {id: number; name: string; fullAccess: boolean; roles: string[]; expiresAt: string | null; idleDays: number | null; lastUsedAt: string | null; createdAt: string};
+let tokens: Token[] = [];
 let releaseAccount: (() => void) | undefined;
 beforeEach(() => {
     requests.length = 0;
     failure = false;
     sessionsRevoked = false;
     accountFailure = false;
-    apiKeyEnabled = false;
+    tokens = [];
     releaseAccount = undefined;
     clearCsrfToken();
     vi.stubGlobal("fetch", vi.fn(async (path: string, init: RequestInit = {}) => {
         if (path === "/api/auth/csrf") return new Response(JSON.stringify({status: "success", data: {token: "csrf"}}));
         if (path === "/api/account") {
             if (releaseAccount) await new Promise<void>(resolve => {releaseAccount = resolve;});
-            return new Response(JSON.stringify(accountFailure ? {status: "error", message: "Account unavailable"} : {status: "success", data: {account: {id: 1, username: "alice", roles: [], otpEnabled: false, apiKeyEnabled}, sessions: sessionsRevoked ? [currentSession] : [currentSession, otherSession]}}), {status: accountFailure ? 503 : 200});
+            return new Response(JSON.stringify(accountFailure ? {status: "error", message: "Account unavailable"} : {status: "success", data: {account: {id: 1, username: "alice", roles: ["editor", "viewer"], otpEnabled: false, mfaRequired: false}, sessions: sessionsRevoked ? [currentSession] : [currentSession, otherSession], tokens}}), {status: accountFailure ? 503 : 200});
         }
-        if (!failure && path === "/api/account/api-key") apiKeyEnabled = init.method === "POST";
-        if (!failure && path === "/api/account/password") {apiKeyEnabled = false; sessionsRevoked = true;}
+        if (!failure && path === "/api/account/tokens") {
+            const body = JSON.parse(String(init.body));
+            tokens = [{id: tokens.length + 1, name: body.name, fullAccess: body.fullAccess, roles: body.roles, expiresAt: body.idleDays ? new Date(Date.now() + body.idleDays * 86_400_000).toISOString() : body.expiresAt, idleDays: body.idleDays, lastUsedAt: null, createdAt: "2026-12-24T10:00:00Z"}, ...tokens];
+        }
+        if (!failure && path.startsWith("/api/account/tokens/")) tokens = tokens.filter(token => `/api/account/tokens/${token.id}` !== path);
+        if (!failure && path === "/api/account/password") {tokens = []; sessionsRevoked = true;}
         requests.push({path, body: init.body ? JSON.parse(String(init.body)) : undefined, method: init.method ?? "GET"});
         return new Response(JSON.stringify(failure
             ? {status: "error", message: "Password confirmation failed.", code: "PASSWORD_CONFIRMATION_FAILED"}
-            : {status: "success", data: path.endsWith("/api-key") ? {apiKey: "toto_example"} : path.endsWith("/start") ? {qrCode: "data:image/png;base64,", key: "MANUALKEY"} : undefined}), {status: failure ? 403 : 200});
+            : {status: "success", data: path === "/api/account/tokens" ? {id: tokens[0]?.id, token: "toto_example"} : path.endsWith("/start") ? {qrCode: "data:image/png;base64,", key: "MANUALKEY"} : undefined}), {status: failure ? 403 : 200});
     }));
 });
 
@@ -41,41 +46,49 @@ function change(label: string, value: string) {
     fireEvent.change(screen.getByLabelText(label, {exact: true}), {target: {value}});
 }
 
-it("loads the configured API key status before enabling account actions", async () => {
-    apiKeyEnabled = true;
+async function createToken(name: string, fill: () => void = () => {}) {
+    fireEvent.click(screen.getByRole("button", {name: "New token"}));
+    change("Name", name);
+    fill();
+    change("Your password", "my-password");
+    fireEvent.click(screen.getByRole("button", {name: "Create token"}));
+    await screen.findByDisplayValue("toto_example");
+}
+
+it("loads the account before enabling account actions", async () => {
     releaseAccount = () => {};
     render(h(AccountSettings));
     expect(screen.getByText("Loading account…")).toBeTruthy();
-    expect(screen.queryByRole("button", {name: "Generate API key"})).toBeNull();
+    expect(screen.queryByRole("button", {name: "New token"})).toBeNull();
     releaseAccount();
-    await screen.findByText("API key configured.");
+    await screen.findByText("No tokens yet.");
 });
 
 it("shows load failure without unsafe controls and retries", async () => {
     accountFailure = true;
     render(h(AccountSettings));
     expect((await screen.findByRole("alert")).textContent).toBe("Account unavailable");
-    expect(screen.queryByRole("button", {name: "Generate API key"})).toBeNull();
+    expect(screen.queryByRole("button", {name: "New token"})).toBeNull();
     accountFailure = false;
     fireEvent.click(screen.getByRole("button", {name: "Retry"}));
-    await screen.findByText("No API key configured.");
+    await screen.findByText("No tokens yet.");
 });
 
 it("changes the password with current-password confirmation and clears credentials", async () => {
     render(h(AccountSettings));
-    await screen.findByText("No API key configured.");
+    await screen.findByText("No tokens yet.");
     change("Current password", "old-password");
     change("New password", "new-password-123");
     change("Confirm new password", "new-password-123");
     fireEvent.click(screen.getByRole("button", {name: "Update password"}));
-    await screen.findByText("Password updated. Other sessions are signed out and your API key is revoked.");
+    await screen.findByText("Password updated. Other sessions are signed out and your access tokens are deleted.");
     expect(requests).toEqual([{path: "/api/account/password", body: {currentPassword: "old-password", newPassword: "new-password-123"}, method: "POST"}]);
     expect((screen.getByLabelText("Current password", {exact: true}) as HTMLInputElement).value).toBe("");
 });
 
 it("rejects mismatched passwords without sending a request", async () => {
     render(h(AccountSettings));
-    await screen.findByText("No API key configured.");
+    await screen.findByText("No tokens yet.");
     change("Current password", "old-password");
     change("New password", "new-password-123");
     change("Confirm new password", "different-password");
@@ -87,7 +100,7 @@ it("rejects mismatched passwords without sending a request", async () => {
 it("shows API errors instead of announcing success", async () => {
     failure = true;
     render(h(AccountSettings));
-    await screen.findByText("No API key configured.");
+    await screen.findByText("No tokens yet.");
     change("Current password", "wrong");
     change("New password", "new-password-123");
     change("Confirm new password", "new-password-123");
@@ -96,39 +109,78 @@ it("shows API errors instead of announcing success", async () => {
     expect(screen.queryByText(/Password updated\./)).toBeNull();
 });
 
-it("issues a one-time API key and can dismiss or revoke it", async () => {
+it("creates a full-access token only when chosen, shows it once and lists it without the secret", async () => {
     render(h(AccountSettings));
-    await screen.findByText("No API key configured.");
-    change("Password for API key", "my-password");
-    fireEvent.click(screen.getByRole("button", {name: "Generate API key"}));
-    await screen.findByDisplayValue("toto_example");
-    await screen.findByText("API key configured.");
-    expect(requests[0]).toEqual({path: "/api/account/api-key", body: {password: "my-password"}, method: "POST"});
-    fireEvent.click(screen.getByRole("button", {name: "Hide API key"}));
+    await screen.findByText("No tokens yet.");
+    await createToken("CI deploy", () => {
+        expect((screen.getByLabelText("Only selected roles") as HTMLInputElement).checked).toBe(true);
+        fireEvent.click(screen.getByLabelText("Full access"));
+    });
+    const body = requests[0].body as {expiresAt: string};
+    expect(requests[0]).toEqual({path: "/api/account/tokens", method: "POST", body: {password: "my-password", name: "CI deploy", fullAccess: true, roles: [], expiresAt: expect.any(String), idleDays: null}});
+    expect(Date.parse(body.expiresAt) - Date.now()).toBeGreaterThan(89 * 24 * 60 * 60 * 1000);
+
+    const row = (await screen.findByText("CI deploy")).closest("li")!;
+    expect(within(row).getByText("Full access")).toBeTruthy();
+    expect(within(row).getByText(/Never used · Expires/)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", {name: "Done"}));
     expect(screen.queryByDisplayValue("toto_example")).toBeNull();
-    fireEvent.click(screen.getByRole("button", {name: "Revoke API key"}));
-    expect(requests).toHaveLength(1);
-    fireEvent.click(screen.getByRole("button", {name: "Confirm revoke key"}));
-    await screen.findByText("API key revoked.");
-    await screen.findByText("No API key configured.");
-    expect(screen.queryByText("API key generated. Save it before leaving this page.")).toBeNull();
-    expect(requests[1]).toEqual({path: "/api/account/api-key", body: undefined, method: "DELETE"});
 });
 
-it("clears a revealed API key after changing the password", async () => {
+it("creates a device token limited to picked roles", async () => {
     render(h(AccountSettings));
-    await screen.findByText("No API key configured.");
-    change("Password for API key", "my-password");
-    fireEvent.click(screen.getByRole("button", {name: "Generate API key"}));
-    await screen.findByDisplayValue("toto_example");
-    change("Current password", "my-password");
-    change("New password", "new-password-123");
-    change("Confirm new password", "new-password-123");
-    fireEvent.click(screen.getByRole("button", {name: "Update password"}));
-    await screen.findByText(/Password updated\./);
+    await screen.findByText("No tokens yet.");
+    await createToken("Phone", () => {
+        fireEvent.click(screen.getByLabelText("Viewer"));
+        change("Expires", "device");
+    });
+    expect(requests[0].body).toEqual({password: "my-password", name: "Phone", fullAccess: false, roles: ["viewer"], expiresAt: null, idleDays: 90});
+    const row = (await screen.findByText("Phone")).closest("li")!;
+    expect(within(row).getByText("Viewer")).toBeTruthy();
+    expect(within(row).getByText(/Unless used, expires/)).toBeTruthy();
+});
+
+it("deletes a token only after confirming", async () => {
+    tokens = [{id: 7, name: "Old script", fullAccess: true, roles: [], expiresAt: null, idleDays: null, lastUsedAt: "2026-12-20T10:00:00Z", createdAt: "2026-12-01T10:00:00Z"}];
+    render(h(AccountSettings));
+    const row = (await screen.findByText("Old script")).closest("li")!;
+    expect(within(row).getByText(/Last used .* · Never expires/)).toBeTruthy();
+    fireEvent.click(within(row).getByRole("button", {name: "Delete Old script"}));
+    expect(requests).toEqual([]);
+    fireEvent.click(within(row).getByRole("button", {name: "Delete token"}));
+    await screen.findByText("No tokens yet.");
+    expect(requests[0]).toEqual({path: "/api/account/tokens/7", body: undefined, method: "DELETE"});
+});
+
+it("hides the new token's plaintext once that token is deleted", async () => {
+    render(h(AccountSettings));
+    await screen.findByText("No tokens yet.");
+    await createToken("Short-lived");
+    const row = (await screen.findByText("Short-lived")).closest("li")!;
+    fireEvent.click(within(row).getByRole("button", {name: "Delete Short-lived"}));
+    fireEvent.click(within(row).getByRole("button", {name: "Delete token"}));
+    await screen.findByText("No tokens yet.");
     expect(screen.queryByDisplayValue("toto_example")).toBeNull();
-    await screen.findByText("No API key configured.");
-    await waitFor(() => expect(screen.queryByText("Firefox · Computer")).toBeNull());
+});
+
+it("keeps the new token's plaintext when the refresh after creating it fails", async () => {
+    render(h(AccountSettings));
+    await screen.findByText("No tokens yet.");
+    fireEvent.click(screen.getByRole("button", {name: "New token"}));
+    change("Name", "CI");
+    change("Your password", "my-password");
+    accountFailure = true;
+    fireEvent.click(screen.getByRole("button", {name: "Create token"}));
+    expect((await screen.findByRole("alert")).textContent).toBe("Account unavailable");
+    expect(screen.getByDisplayValue("toto_example")).toBeTruthy();
+});
+
+it("marks expired tokens", async () => {
+    tokens = [{id: 3, name: "Expired one", fullAccess: false, roles: ["editor"], expiresAt: "2026-01-01T00:00:00Z", idleDays: null, lastUsedAt: null, createdAt: "2025-12-01T10:00:00Z"}];
+    render(h(AccountSettings));
+    const row = (await screen.findByText("Expired one")).closest("li")!;
+    expect(within(row).getByText("Expired")).toBeTruthy();
+    expect(within(row).getByText(/Never used · Expired/)).toBeTruthy();
 });
 
 it("refreshes again after overlapping mutations and awaits the final account snapshot", async () => {
@@ -148,9 +200,11 @@ it("refreshes again after overlapping mutations and awaits the final account sna
     }));
     try {
         render(h(AccountSettings));
-        await screen.findByText("No API key configured.");
-        change("Password for API key", "my-password");
-        fireEvent.click(screen.getByRole("button", {name: "Generate API key"}));
+        await screen.findByText("No tokens yet.");
+        fireEvent.click(screen.getByRole("button", {name: "New token"}));
+        change("Name", "CI");
+        change("Your password", "my-password");
+        fireEvent.click(screen.getByRole("button", {name: "Create token"}));
         await waitFor(() => expect(accountReads).toBe(2));
         change("Current password", "my-password");
         change("New password", "new-password-123");
@@ -158,16 +212,14 @@ it("refreshes again after overlapping mutations and awaits the final account sna
         await act(async () => {
             fireEvent.click(screen.getByRole("button", {name: "Update password"}));
         });
-        expect(requests.map(request => request.path)).toEqual(["/api/account/api-key", "/api/account/password"]);
+        expect(requests.map(request => request.path)).toEqual(["/api/account/tokens", "/api/account/password"]);
         await act(async () => {releaseStale();});
         await waitFor(() => expect(accountReads).toBe(3));
         expect(screen.queryByText(/Password updated\./)).toBeNull();
-        expect(screen.getAllByRole("button", {name: "Saving…"})).toHaveLength(2);
         await act(async () => {releaseLatest();});
         await screen.findByText(/Password updated\./);
-        expect(screen.getByText("No API key configured.")).toBeTruthy();
+        expect(screen.getByText("No tokens yet.")).toBeTruthy();
         expect(screen.queryByText("Firefox · Computer")).toBeNull();
-        expect(screen.queryByDisplayValue("toto_example")).toBeNull();
         expect(screen.queryByRole("button", {name: "Saving…"})).toBeNull();
         expect(accountReads).toBe(3);
     } finally {
@@ -208,7 +260,7 @@ it.each([
     const fetch = globalThis.fetch;
     vi.stubGlobal("fetch", vi.fn(async (path: string, init?: RequestInit) => {
         if (path !== "/api/account") return fetch(path, init);
-        return new Response(JSON.stringify({status: "success", data: {account: {apiKeyEnabled: false}, sessions: [{...otherSession, userAgent}]}}));
+        return new Response(JSON.stringify({status: "success", data: {account: {roles: []}, sessions: [{...otherSession, userAgent}], tokens: []}}));
     }));
     render(h(AccountSettings));
     const row = (await screen.findByText(label)).closest("li")!;

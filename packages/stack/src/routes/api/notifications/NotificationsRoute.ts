@@ -12,7 +12,7 @@ import type {NotificationChannelService} from "@server/libs/services/Notificatio
  * /api/notifications: every signed-in user manages their own channels; admins
  * also manage the shared ones. Secret settings never leave the server in
  * full, and remote delivery errors are only shown to the channel's managers.
- * Bearer API keys are accepted (a companion app registers its own channel).
+ * Bearer access tokens are accepted (a companion app registers its own channel).
  */
 export class NotificationsRoute extends BaseRoute {
     constructor(

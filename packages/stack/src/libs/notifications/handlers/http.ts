@@ -1,5 +1,8 @@
+import {lookup as lookupCallback} from "node:dns";
 import {lookup} from "node:dns/promises";
-import {BlockList, isIP} from "node:net";
+import http from "node:http";
+import https from "node:https";
+import {BlockList, isIP, type LookupFunction} from "node:net";
 import type {NotificationHandlerOptions} from "@server/libs/notifications/types";
 
 export const DEFAULT_NOTIFICATION_TIMEOUT_MS = 5_000;
@@ -33,9 +36,11 @@ export function resolveHttpOptions(options: NotificationHandlerOptions | undefin
 }
 
 /**
- * Loopback, private, shared (CGNAT), link-local, multicast and reserved ranges.
- * IPv4-mapped IPv6 addresses (::ffff:a.b.c.d) are checked against the IPv4
- * ranges by BlockList itself; a ::ffff:0:0/96 rule would match every IPv4 address.
+ * Loopback, private, shared (CGNAT), link-local, multicast and reserved ranges,
+ * plus the IPv6 forms that embed an IPv4 address (IPv4-compatible ::/96, NAT64,
+ * 6to4 and Teredo). IPv4-mapped IPv6 addresses (::ffff:a.b.c.d) are checked
+ * against the IPv4 ranges by BlockList itself; a ::ffff:0:0/96 rule would
+ * match every IPv4 address.
  */
 const NON_PUBLIC = new BlockList();
 for (const [network, prefix] of [
@@ -45,16 +50,21 @@ for (const [network, prefix] of [
     NON_PUBLIC.addSubnet(network, prefix, "ipv4");
 }
 for (const [network, prefix] of [
-    ["::", 127], ["64:ff9b::", 96], ["fc00::", 7], ["fe80::", 10], ["ff00::", 8],
+    ["::", 96], ["64:ff9b::", 96], ["2001::", 32], ["2002::", 16], ["fc00::", 7], ["fe80::", 10], ["ff00::", 8],
 ] as const) {
     NON_PUBLIC.addSubnet(network, prefix, "ipv6");
 }
 
+function isNonPublic(address: string): boolean {
+    return NON_PUBLIC.check(address, isIP(address) === 6 ? "ipv6" : "ipv4");
+}
+
+const notPublic = (label: string, host: string) => new Error(`${label}: ${host} is not a public address, and personal channels can't reach the local network`);
+
 /**
- * Rejects when the URL's host is or resolves to a non-public address.
- * shortcut: the address is checked before fetch resolves it again, so a DNS
- * answer that changes in between (rebinding) slips through; pin the checked
- * address in a custom dispatcher if personal channels must be airtight.
+ * Rejects when the URL's host is or resolves to a non-public address. A
+ * check before saving and sending; the request itself (postJson with
+ * publicOnly) checks again at connect time, on the address it connects to.
  */
 export async function assertPublicHost(url: URL, label: string): Promise<void> {
     const host = url.hostname.replace(/^\[|\]$/g, "");
@@ -63,9 +73,50 @@ export async function assertPublicHost(url: URL, label: string): Promise<void> {
         throw new Error(`${label}: ${host} could not be resolved`);
     }
 
-    if (addresses.some(address => NON_PUBLIC.check(address, isIP(address) === 6 ? "ipv6" : "ipv4"))) {
-        throw new Error(`${label}: ${host} is not a public address, and personal channels can't reach the local network`);
+    if (addresses.some(isNonPublic)) {
+        throw notPublic(label, host);
     }
+}
+
+/**
+ * dns.lookup for the connection itself that refuses non-public answers. The
+ * socket connects to exactly the addresses checked here, so a DNS answer that
+ * changes after assertPublicHost (rebinding) can't reach the local network.
+ */
+export const publicLookup: LookupFunction = (hostname, options, callback) => {
+    lookupCallback(hostname, {family: options.family, hints: options.hints, all: true}, (err, addresses) => {
+        if (err) return callback(err, []);
+        if (addresses.length === 0 || addresses.some(({address}) => isNonPublic(address))) {
+            return callback(Object.assign(new Error(`${hostname} is not a public address`), {code: "ENOTPUBLIC"}), []);
+        }
+        if (options.all) return callback(null, addresses);
+        callback(null, addresses[0].address, addresses[0].family);
+    });
+};
+
+type Reply = {status: number; text(): Promise<string>; body?: ReadableStream | null};
+
+/** A POST over node:http(s) whose connection goes through publicLookup (fetch can't take a lookup without undici). */
+function postPublic(url: URL, body: string, headers: Record<string, string>, timeoutMs: number): Promise<Reply> {
+    return new Promise((resolve, reject) => {
+        const request = (url.protocol === "https:" ? https : http).request(url, {
+            method: "POST",
+            headers: {...headers, "Content-Length": String(Buffer.byteLength(body))},
+            lookup: publicLookup,
+            signal: AbortSignal.timeout(timeoutMs),
+        }, response => {
+            let text = "";
+            response.setEncoding("utf8");
+            response.on("data", (chunk: string) => {
+                // Only an error excerpt is ever read.
+                if (text.length <= MAX_ERROR_BODY_LENGTH) text += chunk;
+            });
+            response.on("error", () => undefined);
+            response.on("close", () => resolve({status: response.statusCode ?? 0, text: async () => text}));
+        });
+        request.on("error", reject);
+        request.end(body);
+    });
 }
 
 /**
@@ -79,23 +130,25 @@ export async function postJson(url: URL, body: unknown, {timeoutMs, publicOnly}:
         await assertPublicHost(url, label);
     }
 
-    let response: Response;
+    const json = JSON.stringify(body);
+    const allHeaders = {"Content-Type": "application/json", ...headers};
+    let response: Reply;
     try {
-        response = await fetch(url, {
-            method: "POST",
-            headers: {"Content-Type": "application/json", ...headers},
-            body: JSON.stringify(body),
-            signal: AbortSignal.timeout(timeoutMs),
-            redirect: "error",
-        });
+        // Redirects aren't followed: node:http never does, and fetch fails on them.
+        response = publicOnly
+            ? await postPublic(url, json, allHeaders, timeoutMs)
+            : await fetch(url, {method: "POST", headers: allHeaders, body: json, signal: AbortSignal.timeout(timeoutMs), redirect: "error"});
     } catch (err) {
-        if (err instanceof DOMException && err.name === "TimeoutError") {
+        if (isTimeout(err)) {
             throw new Error(`${label} timed out after ${timeoutMs} ms`, {cause: err});
+        }
+        if ((err as {code?: unknown}).code === "ENOTPUBLIC") {
+            throw notPublic(label, url.hostname);
         }
         throw new Error(`${label} request failed: ${describe(err)}`, {cause: err});
     }
 
-    if (!response.ok) {
+    if (response.status < 200 || response.status > 299) {
         const text = await response.text().catch(() => "");
         const excerpt = text.length > MAX_ERROR_BODY_LENGTH ? `${text.slice(0, MAX_ERROR_BODY_LENGTH)}...` : text;
         throw new Error(`${label} responded with status ${response.status}${excerpt ? `: ${excerpt}` : ""}`);
@@ -103,6 +156,11 @@ export async function postJson(url: URL, body: unknown, {timeoutMs, publicOnly}:
 
     // Release the connection.
     await response.body?.cancel().catch(() => undefined);
+}
+
+function isTimeout(err: unknown): boolean {
+    const {name, cause} = (err ?? {}) as {name?: unknown; cause?: {name?: unknown}};
+    return name === "TimeoutError" || cause?.name === "TimeoutError";
 }
 
 function describe(err: unknown): string {

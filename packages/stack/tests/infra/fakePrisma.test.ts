@@ -6,7 +6,7 @@ const rolesInclude = {roles: {include: {role: true}}} as const;
 async function seed(prisma = createFakePrisma()) {
     await prisma.role.createMany({data: [{name: "owner"}, {name: "admin"}]});
     const user = await prisma.user.create({
-        data: {username: "alice", password: "hash", apiKey: "key-hash", otpSecret: "SECRET", roles: {create: [{role: {connect: {name: "admin"}}}]}},
+        data: {username: "alice", password: "hash", otpSecret: "SECRET", roles: {create: [{role: {connect: {name: "admin"}}}]}},
     });
     return {prisma, user};
 }
@@ -47,7 +47,7 @@ describe("fakePrisma projection (H14)", () => {
 
         expect(user).not.toHaveProperty("roles");
         const found = await prisma.user.findUnique({where: {id: user.id}});
-        expect(Object.keys(found!).sort()).toEqual(["apiKey", "createdAt", "id", "otpEnabled", "otpLastUsedStep", "otpSecret", "password", "updatedAt", "username"]);
+        expect(Object.keys(found!).sort()).toEqual(["createdAt", "id", "otpEnabled", "otpLastUsedStep", "otpSecret", "password", "updatedAt", "username"]);
 
         const withRoles = await prisma.user.findUnique({where: {id: user.id}, include: rolesInclude});
         expect(withRoles!.roles.map(userRole => userRole.role.name)).toEqual(["admin"]);
@@ -93,15 +93,16 @@ describe("fakePrisma constraints like MariaDB (utf8mb4_unicode_ci)", () => {
         expect((await prisma.user.findFirst({where: {username: "Alice"}}))?.username).toBe("alice");
     });
 
-    it("keeps apiKey unique while NULLs never collide", async () => {
-        const {prisma} = await seed();
+    it("keeps tokenHash unique and cascades token roles from the user's role", async () => {
+        const {prisma, user} = await seed();
+        const userRole = (await prisma.userRole.findFirst({where: {userId: user.id}}))!;
+        await prisma.accessToken.create({data: {userId: user.id, name: "a", tokenHash: "h", roles: {create: [{userRole: {connect: {id: userRole.id}}}]}}});
 
-        expect(await codeOf(prisma.user.create({data: {username: "bob", password: "x", apiKey: "key-hash"}}))).toBe("P2002");
-        await prisma.user.create({data: {username: "carol", password: "x", apiKey: null}});
-        await prisma.user.create({data: {username: "dave", password: "x"}});
-        expect(await prisma.user.count({where: {apiKey: null}})).toBe(2);
-        const bob = await prisma.user.create({data: {username: "bob", password: "x"}});
-        expect(await codeOf(prisma.user.update({where: {id: bob.id}, data: {apiKey: "KEY-HASH"}}))).toBe("P2002");
+        expect(await codeOf(prisma.accessToken.create({data: {userId: user.id, name: "b", tokenHash: "h"}}))).toBe("P2002");
+        expect(await prisma.accessTokenRole.count()).toBe(1);
+        await prisma.userRole.delete({where: {id: userRole.id}});
+        expect(await prisma.accessTokenRole.count()).toBe(0);
+        expect(await prisma.accessToken.count()).toBe(1);
     });
 
     it("enforces VARCHAR lengths (P2000)", async () => {

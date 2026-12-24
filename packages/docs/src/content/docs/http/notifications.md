@@ -5,7 +5,7 @@ sidebar:
   order: 5
 ---
 
-*Framework. Any signed-in user; Bearer API keys are accepted.* Users manage their own channels; admins (and owners) also manage the shared ones. A channel a user may not manage answers 404 `CHANNEL_NOT_FOUND`, whether it exists or not. See [Notifications](/toto-stack/guides/services/#notifications) for how apps declare and raise events.
+*Framework. Any signed-in user; Bearer access tokens are accepted.* Users manage their own channels; admins (and owners) also manage the shared ones. A channel a user may not manage answers 404 `CHANNEL_NOT_FOUND`, whether it exists or not. See [Notifications](/toto-stack/guides/services/#notifications) for how apps declare and raise events.
 
 Channel settings are sealed with `OTP_ENCRYPTION_KEY`; without it, adding or changing settings answers 503 `NOTIFICATIONS_NOT_READY`. Secret settings are never returned in full, only masked (`"••••3f9a"`).
 
