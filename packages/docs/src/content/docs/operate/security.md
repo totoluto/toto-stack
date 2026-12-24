@@ -203,6 +203,7 @@ State-changing requests (`POST`, `PUT`, `PATCH`, `DELETE`) under `/api` need an 
 - **Format.** `toto_` + 32 random bytes in base64url (43 characters). The prefix lets secret scanners recognise leaked tokens.
 - **Storage.** Only the SHA-256 hash is stored, under a unique index. The plaintext appears once, in the creating response.
 - **Lookup.** Lookup by hash is fast and needs no slow KDF, because the token has 256 bits of entropy. Malformed tokens are rejected before any database query. Last use is written only for accepted requests, at most every 5 minutes, so a refused request never extends an idle token.
+- **App permissions.** `req.user.token` tells apps a request came from a token and whether it has full access; app permissions that don't come from roles (per-record grants) should be left out for limited tokens, or a limited token keeps them.
 - **Roles.** A token has either all of its user's current roles (`fullAccess`) or a chosen subset. The subset is stored as references to the user's own `UserRole` rows (`AccessTokenRole`), so the database removes a role from every token when it is taken from the user or deleted; changing a user's roles only deletes the removed rows, so kept roles stay on their tokens. A token never has more than its user.
 - **MFA.** Decided by the user's roles, not the token's: a user whose roles require MFA and who has none can't authenticate with any token.
 - **Expiry.** Never, a fixed date, or a number of days after the last use (devices). Expired tokens stop authenticating at once and stay listed until deleted.

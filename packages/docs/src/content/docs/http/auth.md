@@ -44,7 +44,7 @@ Fetch a new token after every login, MFA completion, setup or logout, because th
 - Before setup it answers `setup` (or `setup-verify` while a setup is in progress in this session).
 - During an MFA login it answers `otp`.
 - Otherwise it answers `authenticated` with the user (roles are read from the database) or `login`.
-- With a Bearer header it reports only the key's user (`authenticated`) or `login`.
+- With a Bearer header it reports only the token's user (`authenticated`) or `login`. The user's `roles` are then the token's, and `token: {id, fullAccess}` is set.
 
 ### `POST /api/auth/login`
 

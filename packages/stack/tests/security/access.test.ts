@@ -189,6 +189,11 @@ describe("access tokens (H11)", () => {
         expect((await me(limited)).body.data.user.roles).toEqual(["viewer"]);
         expect((await me(none)).body.data.user.roles).toEqual([]);
         expect((await me(full)).body.data.user.roles).toEqual(["viewer"]);
+        // Apps see which kind of token it is, e.g. to leave out permissions that don't come from roles.
+        const ids = (await fakePrisma.accessToken.findMany({orderBy: {id: "asc"}})).map(row => row.id);
+        expect((await me(limited)).body.data.user.token).toEqual({id: ids[0], fullAccess: false});
+        expect((await me(full)).body.data.user.token).toEqual({id: ids[2], fullAccess: true});
+        expect((await alice.get("/api/auth/me")).body.data.user.token).toBeUndefined();
 
         const notOwned = await postJson(alice, "/api/account/tokens", tokenBody({fullAccess: false, roles: ["editor"]}));
         expect(notOwned.status).toBe(400);
