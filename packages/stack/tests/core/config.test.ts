@@ -156,6 +156,15 @@ describe("config resolution: individual settings", () => {
         expect(config.roles).toEqual(["owner", "admin", "editor", "viewer"]);
     });
 
+    it("adds security.mfaRoles to owner and admin, and only accepts configured roles", () => {
+        const {config} = resolveConfig({...base, roles: ["docker-admin"], security: {mfaRoles: ["docker-admin", "admin"]}}, {NODE_ENV: "test"});
+        expect(config.security.mfaRoles).toEqual(["owner", "admin", "docker-admin"]);
+        expect(resolveConfig(base, {NODE_ENV: "test"}).config.security.mfaRoles).toEqual(["owner", "admin"]);
+        expect(issues({...base, security: {mfaRoles: ["ghost"]}}, {NODE_ENV: "test"})).toEqual([
+            'security.mfaRoles: "ghost" is not a configured role; add it to roles.',
+        ]);
+    });
+
     it("rejects invalid session settings", () => {
         expect(issues({...base, session: {absoluteTimeout: 0, cookieName: "bad name"}}, {NODE_ENV: "test"})).toHaveLength(2);
     });

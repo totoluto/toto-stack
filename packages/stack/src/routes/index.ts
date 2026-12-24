@@ -31,7 +31,7 @@ function builtinRoutes(s: StackServices): BaseRoute[] {
         new MeRoute(s.authService, s.setupService),
         new SetupRoute(s.setupService, s.authRateLimiter, s.mfaService, s.userService, s.sessionService, devices),
         new AccountRoute(s.authService, s.userService, s.mfaService, s.authRateLimiter),
-        new UsersRoute(s.userService, s.authRateLimiter, s.config.roles),
+        new UsersRoute(s.userService, s.authRateLimiter, s.config.roles, s.config.security.mfaRoles),
         new NotificationsRoute(s.notificationChannelService, s.authRateLimiter),
     ];
 }

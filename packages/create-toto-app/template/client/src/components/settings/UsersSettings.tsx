@@ -18,6 +18,7 @@ export function UsersSettings() {
     const [users, setUsers] = useState<ListedUser[]>([]);
     // Every configured role name (built-in and app-defined), as reported by the server.
     const [availableRoles, setAvailableRoles] = useState<string[]>([]);
+    const [mfaRoles, setMfaRoles] = useState<string[]>([]);
     const [loading, setLoading] = useState(true);
     const [listError, setListError] = useState<string | null>(null);
     const [revision, setRevision] = useState(0);
@@ -96,10 +97,11 @@ export function UsersSettings() {
 
     useEffect(() => {
         let active = true;
-        void apiFetch<{users: ListedUser[]; roles: string[]}>("/api/users").then(data => {
+        void apiFetch<{users: ListedUser[]; roles: string[]; mfaRoles: string[]}>("/api/users").then(data => {
             if (!active) return;
             setUsers(data.users);
             setAvailableRoles(data.roles);
+            setMfaRoles(data.mfaRoles);
         }).catch((error: unknown) => {
             if (active) setListError(errorMessage(error));
         }).finally(() => {
@@ -129,7 +131,7 @@ export function UsersSettings() {
                     <td>{target.roles.map(role => <span className="status-pill" key={role} title={role}>{roleLabel(role)}</span>)}</td>
                     <td>{target.otpEnabled ? "Enabled" : "Not enabled"}</td>
                     <td>{target.createdAt.slice(0, 10)}</td>
-                    <td>{editingId === target.id ? <EditRoles target={target} availableRoles={availableRoles} actorRoles={user?.roles} pending={pending}
+                    <td>{editingId === target.id ? <EditRoles target={target} availableRoles={availableRoles} mfaRoles={mfaRoles} actorRoles={user?.roles} pending={pending}
                         onSave={(roles, confirmPassword) => saveRoles(target, roles, confirmPassword)} onCancel={() => setEditingId(null)} />
                     : confirmId === target.id ? <div className="settings-danger">
                         <p id={`delete-user-${target.id}`}>Delete {target.username}? This also signs them out of all sessions.</p>
@@ -165,7 +167,7 @@ export function UsersSettings() {
                     <input type="checkbox" name="roles" value={role} checked={selectedRoles.includes(role)} disabled={!canGrantRole(user?.roles, role)} onChange={event => toggleRole(role, event.target.checked)} />
                     <span>{roleLabel(role)}</span>
                 </label>)}</div>
-                <p id="users-roles-help">Leave all unchecked for no roles. Only owners can grant Owner or Administrator.{requiresMfa(selectedRoles) && " Owners and admins set up two-factor authentication at their first sign-in."}</p>
+                <p id="users-roles-help">Leave all unchecked for no roles. Only owners can grant Owner or Administrator.{requiresMfa(selectedRoles, mfaRoles) && " These roles require two-factor authentication, set up at the first sign-in."}</p>
             </fieldset>
             <div className="settings-actions"><button type="submit" className="settings-button" disabled={pending}>{pending && deletingId === null ? "Creating user…" : "Create user"}</button></div>
         </form>
@@ -175,9 +177,10 @@ export function UsersSettings() {
 }
 
 /** The inline role editor of one user row: the complete new role list plus the actor's password. */
-function EditRoles({target, availableRoles, actorRoles, pending, onSave, onCancel}: {
+function EditRoles({target, availableRoles, mfaRoles, actorRoles, pending, onSave, onCancel}: {
     target: ListedUser;
     availableRoles: string[];
+    mfaRoles: string[];
     actorRoles: string[] | undefined;
     pending: boolean;
     onSave: (roles: string[], currentPassword: string) => void;
@@ -185,7 +188,7 @@ function EditRoles({target, availableRoles, actorRoles, pending, onSave, onCance
 }) {
     const [roles, setRoles] = useState(target.roles);
     const [currentPassword, setCurrentPassword] = useState("");
-    const promotesToMfa = requiresMfa(roles) && !target.otpEnabled;
+    const promotesToMfa = requiresMfa(roles, mfaRoles) && !target.otpEnabled;
 
     function submit(event: FormEvent<HTMLFormElement>) {
         event.preventDefault();

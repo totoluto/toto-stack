@@ -33,6 +33,7 @@ export class UsersRoute extends BaseRoute {
         private readonly userService: UserService,
         private readonly authRateLimiter: AuthRateLimiter,
         private readonly roles: readonly string[],
+        private readonly mfaRoles: readonly string[],
     ) {
         super("/users", {roles: [Role.ADMIN]});
     }
@@ -48,6 +49,8 @@ export class UsersRoute extends BaseRoute {
             return respond(res, 200, "success", "Users retrieved", {
                 // The configured role names, so a client can offer them for new users.
                 roles: this.roles,
+                // Roles that must use MFA, so a client can say so before promoting someone.
+                mfaRoles: this.mfaRoles,
                 users: users.map(user => ({
                     id: user.id,
                     username: user.username,

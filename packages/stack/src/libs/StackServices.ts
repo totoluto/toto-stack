@@ -67,7 +67,7 @@ export function createStackServices(prisma: StackPrismaClient, config: ResolvedS
         userService,
         mfaService,
         authRateLimiter,
-        authService: new AuthService(userService, mfaService, sessionService, config.security.sessionSecret),
+        authService: new AuthService(userService, mfaService, sessionService, config.security.sessionSecret, config.security.mfaRoles),
         setupService: new SetupService(userService, config.security.setupToken),
         requestSecurity: new RequestSecurity(config),
     };

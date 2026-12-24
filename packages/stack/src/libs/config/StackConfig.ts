@@ -8,7 +8,7 @@ import type {BaseRoute} from "@server/routes/BaseRoute";
 import type {BackgroundService} from "@server/libs/background/BackgroundService";
 import type {CronJob} from "@server/libs/background/CronService";
 import type {NotificationChannelType, NotificationEventDefinition} from "@server/libs/notifications/types";
-import {BUILTIN_ROLES, Role} from "@shared/roles";
+import {BUILTIN_ROLES, MFA_REQUIRED_ROLES, Role} from "@shared/roles";
 import {defaultLogLevel, isDevelopmentEnv, isLogLevel, LOG_LEVELS, logFormat, type LogFormat, type LogLevel} from "@server/libs/config/logging";
 import type {RateLimitStore} from "@server/libs/security/RateLimitStore";
 import {DEFAULT_ARGON2, DEFAULT_HASH_CONCURRENCY, DEFAULT_HASH_QUEUE_LIMIT} from "@server/libs/security/PasswordHasher";
@@ -109,6 +109,12 @@ export type SecurityConfig = {
      * the key disables every user's MFA login and every notification channel.
      */
     otpEncryptionKey?: string;
+    /**
+     * App roles whose accounts must use two-factor authentication, like
+     * owner and admin always do: `mfaRoles: ["docker-admin"]`. Each must be
+     * listed in `roles`. Default: none.
+     */
+    mfaRoles?: readonly string[];
     /**
      * Store for the authentication rate limits (login, MFA, setup, password
      * confirmation, CSRF tokens). Default: in memory, per process. Provide a
@@ -298,6 +304,8 @@ export type ResolvedStackConfig = {
         readonly sessionSecret: string;
         readonly setupToken: string | undefined;
         readonly totpIssuer: string;
+        /** Owner, admin and the app's `security.mfaRoles`. */
+        readonly mfaRoles: readonly Role[];
         readonly otpEncryptionKey: string | undefined;
         readonly rateLimitStore: RateLimitStore | undefined;
         readonly passwordHashing: {
@@ -423,6 +431,7 @@ export function resolveConfig<TApp extends object>(config: StackConfig<TApp>, en
     }
 
     const roles = resolveRoles(config.roles, errors);
+    const mfaRoles = resolveMfaRoles(config.security?.mfaRoles, roles, errors);
 
     const timeoutMs = config.shutdown?.timeoutMs ?? 10_000;
     if (!Number.isInteger(timeoutMs) || timeoutMs < 0) {
@@ -458,6 +467,7 @@ export function resolveConfig<TApp extends object>(config: StackConfig<TApp>, en
                 sessionSecret,
                 setupToken,
                 totpIssuer,
+                mfaRoles,
                 otpEncryptionKey,
                 rateLimitStore: config.security?.rateLimitStore,
                 passwordHashing,
@@ -666,6 +676,18 @@ function envSmtp(env: Env, errors: string[]): SmtpConfig | undefined {
         user: env.SMTP_USER,
         pass: env.SMTP_PASS,
     };
+}
+
+function resolveMfaRoles(appRoles: readonly string[] | undefined, roles: readonly Role[], errors: string[]): Role[] {
+    const mfaRoles: Role[] = [...MFA_REQUIRED_ROLES];
+    for (const role of appRoles ?? []) {
+        if (!roles.includes(role)) {
+            errors.push(`security.mfaRoles: "${String(role)}" is not a configured role; add it to roles.`);
+        } else if (!mfaRoles.includes(role)) {
+            mfaRoles.push(role);
+        }
+    }
+    return mfaRoles;
 }
 
 function resolveRoles(appRoles: readonly string[] | undefined, errors: string[]): Role[] {

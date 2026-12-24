@@ -1,6 +1,6 @@
 // Type-level consumer test: compiled against the BUILT package (dist d.ts) by dist.test.ts.
 import type {SessionData} from "express-session";
-import {BaseRoute, createServer, Role} from "toto-stack";
+import {BaseRoute, createServer, requiresMfa, Role} from "toto-stack";
 import {GotifyHandler} from "toto-stack";
 import type {NotificationChannelType, NotificationOverview, Request, Response, StackConfig, StackServices, UserService} from "toto-stack";
 
@@ -52,6 +52,10 @@ createServer({
     hooks: {onReady: services => void services.notificationService.notify("deploy.failed", {title: "t", message: "m"}, {level: "high", users: [1]})},
 });
 export const overviewEvents = (overview: NotificationOverview): string[] => overview.events.map(event => event.key);
+
+// App roles can require MFA like owner and admin; the shared check takes the resolved list
+createServer({prisma, roles: ["docker-admin"], security: {mfaRoles: ["docker-admin"]}});
+export const mustEnroll: boolean = requiresMfa(["docker-admin"], ["owner", "admin", "docker-admin"]);
 
 // express-session augmentation survives in the d.ts
 export const token: SessionData["csrfToken"] = "token";

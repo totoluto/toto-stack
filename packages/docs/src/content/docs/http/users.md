@@ -13,7 +13,7 @@ Every password-confirmation attempt counts, successful or not, against the [shar
 
 ### `GET /api/users`
 
-200 `data: {users: [{id, username, otpEnabled, createdAt, roles}], roles}`. `roles` lists every configured role name (built-in and app-defined), for example to offer them when creating a user.
+200 `data: {users: [{id, username, otpEnabled, createdAt, roles}], roles, mfaRoles}`. `roles` lists every configured role name (built-in and app-defined), for example to offer them when creating a user. `mfaRoles` lists the roles that must use MFA (owner, admin and `security.mfaRoles`); pass it to `requiresMfa(roles, mfaRoles)` to warn before promoting someone.
 
 ### `POST /api/users`
 

@@ -282,4 +282,27 @@ describe("user management", () => {
         expect((await change(9999, [])).status).toBe(404);
         expect((await putJson(admin, "/api/users/0x1/roles", {currentPassword: ADMIN_PASSWORD, roles: []})).status).toBe(400);
     });
+
+    it("requires MFA for app roles listed in security.mfaRoles", async () => {
+        ({app, owner} = await createOwnerContext({roles: ["docker-admin", "viewer"], security: {mfaRoles: ["docker-admin"]}}, "owner", OWNER_PASSWORD));
+        const users = await owner.get("/api/users");
+        expect(users.body.data.mfaRoles).toEqual(["owner", "admin", "docker-admin"]);
+
+        await createUser("ops", MEMBER_PASSWORD, ["docker-admin"]);
+        await createUser("reader", MEMBER_PASSWORD, ["viewer"]);
+
+        const ops = agentFor(app);
+        const pending = await postJson(ops, "/api/auth/login", {username: "ops", password: MEMBER_PASSWORD});
+        expect(pending.body.data.authState).toBe(UserAuthState.MFA_SETUP);
+        const enrolled = await postJson(ops, "/api/auth/login/enroll", {token: totp(pending.body.data.key)});
+        expect(enrolled.body.data.authState).toBe(UserAuthState.AUTHENTICATED);
+        expect((await ops.get("/api/account")).body.data.account).toMatchObject({otpEnabled: true, mfaRequired: true});
+
+        advanceClock(31_000);
+        const disable = await postJson(ops, "/api/account/mfa/disable", {password: MEMBER_PASSWORD, token: totp(pending.body.data.key)});
+        expect(disable.body.code).toBe("MFA_REQUIRED");
+
+        const reader = await login("reader", MEMBER_PASSWORD);
+        expect((await reader.get("/api/account")).body.data.account.mfaRequired).toBe(false);
+    });
 });

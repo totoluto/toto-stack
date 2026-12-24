@@ -21,6 +21,7 @@ sidebar:
       username: string,
       roles: string[],
       otpEnabled: boolean,
+      mfaRequired: boolean, // the roles require MFA (owner, admin, security.mfaRoles), so it can't be turned off
       apiKeyEnabled: boolean
     },
     sessions: [{

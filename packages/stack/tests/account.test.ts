@@ -69,7 +69,7 @@ describe("account settings read", () => {
         expect(res.headers["cache-control"]).toBe("no-store");
         expect(res.body.status).toBe("success");
         expect(res.body.data).toEqual({
-            account: {id: user.id, username: "owner", roles: ["owner"], otpEnabled: true, apiKeyEnabled: false},
+            account: {id: user.id, username: "owner", roles: ["owner"], otpEnabled: true, mfaRequired: true, apiKeyEnabled: false},
             sessions: [
                 {id: opaque(newest.id), current: false, ipAddress: newest.ipAddress, userAgent: newest.userAgent, createdAt: newest.createdAt.toISOString(), lastSeenAt: newest.lastSeenAt.toISOString(), expiresAt: newest.expiresAt.toISOString()},
                 {id: opaque(current.id), current: true, ipAddress: current.ipAddress, userAgent: current.userAgent, createdAt: current.createdAt.toISOString(), lastSeenAt: current.lastSeenAt.toISOString(), expiresAt: current.expiresAt.toISOString()},

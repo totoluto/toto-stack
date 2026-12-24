@@ -3,7 +3,7 @@ import {apiFetch} from "toto-stack/client";
 import {errorMessage} from "@client/lib/apiErrors";
 
 type AccountSnapshot = {
-    account: {id: number; username: string; roles: string[]; otpEnabled: boolean; apiKeyEnabled: boolean};
+    account: {id: number; username: string; roles: string[]; otpEnabled: boolean; mfaRequired: boolean; apiKeyEnabled: boolean};
     sessions: {id: string; current: boolean; ipAddress: string | null; userAgent: string | null; createdAt: string; lastSeenAt: string; expiresAt: string}[];
 };
 
