@@ -2,11 +2,13 @@ import {beforeAll, beforeEach, describe, expect, it} from "vitest";
 import request from "supertest";
 import type {Express} from "express";
 import type {Agent} from "supertest";
-import {agentFor, del, postJson} from "../helpers";
+import {advanceClock, agentFor, del, issueToken, postJson, putJson} from "../helpers";
+import type {Server} from "toto-stack";
 import {createUserVia, fakePrisma, loginAgent, serverWithOwner, sleep} from "./support";
 
 const ADMIN_PASSWORD = "admin-password-123";
 const ALICE_PASSWORD = "alice-password-123";
+const DAY = 24 * 60 * 60 * 1000;
 
 describe("role granting (H1)", () => {
     let app: Express;
@@ -94,71 +96,199 @@ describe("role granting (H1)", () => {
     });
 });
 
-describe("API keys (H11)", () => {
+describe("access tokens (H11)", () => {
     let app: Express;
     let owner: Agent;
-    const createAlice = () => createUserVia(owner, "alice", ALICE_PASSWORD);
+    let server: Server;
+    const createAlice = (roles: string[] = []) => createUserVia(owner, "alice", ALICE_PASSWORD, roles);
+    const tokenBody = (input: object = {}) => ({password: ALICE_PASSWORD, name: "CI", fullAccess: true, roles: [], expiresAt: null, idleDays: null, ...input});
+    const createToken = async (agent: Agent, input: object = {}): Promise<string> => {
+        const res = await postJson(agent, "/api/account/tokens", tokenBody(input));
+        expect(res.status, JSON.stringify(res.body)).toBe(201);
+        return res.body.data.token;
+    };
+    const me = (token: string) => request(app).get("/api/auth/me").set("Authorization", `Bearer ${token}`);
 
     beforeEach(async () => {
-        ({app, owner} = await serverWithOwner());
+        ({app, owner, server} = await serverWithOwner({roles: ["editor", "viewer"]}));
     });
 
-    it("POST /users never returns an API key and users start without one", async () => {
+    it("POST /users never returns a token and users start without one", async () => {
         const res = await postJson(owner, "/api/users", {currentPassword: "owner-password-123", username: "alice", password: ALICE_PASSWORD, roles: []});
         expect(res.status).toBe(201);
-        expect(JSON.stringify(res.body)).not.toMatch(/apiKey|toto_/);
-        expect((await fakePrisma.user.findFirst({where: {username: "alice"}}))?.apiKey).toBeNull();
+        expect(JSON.stringify(res.body)).not.toMatch(/token|toto_/i);
+        expect(await fakePrisma.accessToken.count()).toBe(0);
     });
 
-    it("issues a prefixed key on the user's own request (with re-auth), stores only its hash", async () => {
+    it("creates a prefixed token on the user's own request (with re-auth), stores only its hash", async () => {
         await createAlice();
         const alice = await loginAgent(app, "alice", ALICE_PASSWORD);
 
-        expect((await postJson(alice, "/api/account/api-key", {password: "wrong-password"})).status).toBe(403);
+        expect((await postJson(alice, "/api/account/tokens", tokenBody({password: "wrong-password"}))).status).toBe(403);
 
-        const res = await postJson(alice, "/api/account/api-key", {password: ALICE_PASSWORD});
-        expect(res.status).toBe(200);
-        const key: string = res.body.data.apiKey;
-        expect(key).toMatch(/^toto_[A-Za-z0-9_-]{43}$/);
+        const token = await createToken(alice);
+        expect(token).toMatch(/^toto_[A-Za-z0-9_-]{43}$/);
 
-        const stored = (await fakePrisma.user.findFirst({where: {username: "alice"}}))!.apiKey;
-        expect(stored).not.toBe(key);
-        expect(stored).not.toContain(key.slice(5));
-
-        const me = await request(app).get("/api/auth/me").set("Authorization", `Bearer ${key}`);
-        expect(me.body.data.user.username).toBe("alice");
+        const stored = (await fakePrisma.accessToken.findFirst())!.tokenHash;
+        expect(stored).not.toBe(token);
+        expect(stored).not.toContain(token.slice(5));
+        expect((await me(token)).body.data.user.username).toBe("alice");
     });
 
-    it("revokes the key on request", async () => {
+    it("manages tokens only from a session: a token can't create or delete tokens", async () => {
         await createAlice();
         const alice = await loginAgent(app, "alice", ALICE_PASSWORD);
-        const key = (await postJson(alice, "/api/account/api-key", {password: ALICE_PASSWORD})).body.data.apiKey;
+        const token = await createToken(alice);
+        const {id} = (await fakePrisma.accessToken.findFirst())!;
 
-        const revoked = await request(app).delete("/api/account/api-key").set("Authorization", `Bearer ${key}`);
-        expect(revoked.status).toBe(200);
-        expect((await request(app).post("/api/account/api-key").set("Authorization", `Bearer ${key}`).send({password: ALICE_PASSWORD})).status).toBe(401);
-        expect((await request(app).get("/api/auth/me").set("Authorization", `Bearer ${key}`)).body.data.user).toBeNull();
+        const viaToken = await request(app).post("/api/account/tokens").set("Authorization", `Bearer ${token}`).send(tokenBody());
+        expect(viaToken.body.code).toBe("BEARER_NOT_ALLOWED");
+        expect((await request(app).delete(`/api/account/tokens/${id}`).set("Authorization", `Bearer ${token}`)).body.code).toBe("BEARER_NOT_ALLOWED");
+
+        expect((await del(alice, `/api/account/tokens/${id}`)).status).toBe(200);
+        expect((await me(token)).body.data.user).toBeNull();
     });
 
-    it("revokes the key and other sessions when the password changes", async () => {
+    it("deletes only the caller's own tokens", async () => {
+        await createAlice();
+        const alice = await loginAgent(app, "alice", ALICE_PASSWORD);
+        const ownerToken = await createToken(owner, {password: "owner-password-123"});
+        const {id} = (await fakePrisma.accessToken.findFirst())!;
+
+        for (const path of [`/api/account/tokens/${id}`, "/api/account/tokens/0", "/api/account/tokens/abc"]) {
+            const res = await del(alice, path);
+            expect(res.status, path).toBe(404);
+            expect(res.body.code).toBe("TOKEN_NOT_FOUND");
+        }
+        expect((await me(ownerToken)).body.data.user.username).toBe("owner");
+    });
+
+    it("deletes every token and the other sessions when the password changes", async () => {
         await createAlice();
         const alice = await loginAgent(app, "alice", ALICE_PASSWORD);
         const otherDevice = await loginAgent(app, "alice", ALICE_PASSWORD);
-        const key = (await postJson(alice, "/api/account/api-key", {password: ALICE_PASSWORD})).body.data.apiKey;
+        const tokens = [await createToken(alice), await createToken(alice, {name: "phone", idleDays: 90})];
 
         const changed = await postJson(alice, "/api/account/password", {currentPassword: ALICE_PASSWORD, newPassword: "alice-new-password-1"});
         expect(changed.status).toBe(200);
 
-        const viaKey = await request(app).post("/api/account/api-key").set("Authorization", `Bearer ${key}`).send({password: "alice-new-password-1"});
-        expect(viaKey.status).toBe(401);
+        for (const token of tokens) expect((await me(token)).body.data.user).toBeNull();
+        expect(await fakePrisma.accessToken.count()).toBe(0);
         expect((await otherDevice.get("/api/auth/me")).body.data.authState).toBe("login");
         expect((await alice.get("/api/auth/me")).body.data.authState).toBe("authenticated");
     });
 
-    it("rejects malformed keys without a database lookup", async () => {
+    it("gives a limited token only its roles, and a full-access token the user's current roles", async () => {
+        const aliceId = await createAlice(["viewer"]);
+        const alice = await loginAgent(app, "alice", ALICE_PASSWORD);
+        const limited = await createToken(alice, {fullAccess: false, roles: ["viewer"]});
+        const none = await createToken(alice, {fullAccess: false, roles: []});
+        const full = await createToken(alice);
+        const setRoles = (roles: string[]) => putJson(owner, `/api/users/${aliceId}/roles`, {roles, currentPassword: "owner-password-123"});
+
+        expect((await me(limited)).body.data.user.roles).toEqual(["viewer"]);
+        expect((await me(none)).body.data.user.roles).toEqual([]);
+        expect((await me(full)).body.data.user.roles).toEqual(["viewer"]);
+
+        const notOwned = await postJson(alice, "/api/account/tokens", tokenBody({fullAccess: false, roles: ["editor"]}));
+        expect(notOwned.status).toBe(400);
+        expect(notOwned.body.code).toBe("TOKEN_ROLE_NOT_OWNED");
+
+        // A new role reaches only the full-access token.
+        expect((await setRoles(["viewer", "editor"])).status).toBe(200);
+        expect((await me(limited)).body.data.user.roles).toEqual(["viewer"]);
+        expect((await me(full)).body.data.user.roles.sort()).toEqual(["editor", "viewer"]);
+
+        // The MFA rule follows the user's roles: an admin without MFA has no working token, also not a limited one.
+        expect((await setRoles(["viewer", "admin"])).status).toBe(200);
+        expect((await me(limited)).body.data.user).toBeNull();
+        expect((await me(full)).body.data.user).toBeNull();
+    });
+
+    it("takes a role from the user's tokens when it is taken from the user, and keeps the others", async () => {
+        const aliceId = await createAlice(["editor", "viewer"]);
+        const alice = await loginAgent(app, "alice", ALICE_PASSWORD);
+        const both = await createToken(alice, {fullAccess: false, roles: ["editor", "viewer"]});
+        const rowsBefore = await fakePrisma.accessTokenRole.count();
+
+        const changed = await putJson(owner, `/api/users/${aliceId}/roles`, {roles: ["viewer"], currentPassword: "owner-password-123"});
+        expect(changed.status).toBe(200);
+
+        expect((await me(both)).body.data.user.roles).toEqual(["viewer"]);
+        expect(await fakePrisma.accessTokenRole.count()).toBe(rowsBefore - 1);
+    });
+
+    it("stops a token at its expiry; an idle token's expiry moves with use", async () => {
+        await createAlice();
+        const alice = await loginAgent(app, "alice", ALICE_PASSWORD);
+        const dated = await createToken(alice, {expiresAt: new Date(Date.now() + 2 * DAY).toISOString()});
+        const idle = await createToken(alice, {name: "phone", idleDays: 3});
+
+        advanceClock(2 * DAY + 1);
+        expect((await me(dated)).body.data.user).toBeNull();
+        expect((await me(idle)).body.data.user.username).toBe("alice");
+
+        advanceClock(2 * DAY);
+        expect((await me(idle)).body.data.user.username).toBe("alice");
+        advanceClock(3 * DAY + 1);
+        expect((await me(idle)).body.data.user).toBeNull();
+    });
+
+    it("refuses password and MFA changes with a token: its roles may be narrower than the account's", async () => {
+        await createAlice();
+        const alice = await loginAgent(app, "alice", ALICE_PASSWORD);
+        const token = await createToken(alice);
+        const bearer = (path: string, body: object) => request(app).post(path).set("Authorization", `Bearer ${token}`).send(body);
+
+        expect((await bearer("/api/account/password", {currentPassword: ALICE_PASSWORD, newPassword: "alice-new-password-1"})).body.code).toBe("BEARER_NOT_ALLOWED");
+        expect((await bearer("/api/account/mfa/disable", {password: ALICE_PASSWORD, token: "123456"})).body.code).toBe("BEARER_NOT_ALLOWED");
+        expect((await me(token)).body.data.user.username).toBe("alice");
+    });
+
+    it("refuses to create a token once the confirmed password has changed", async () => {
+        const aliceId = await createAlice();
+        const confirmedHash = (await fakePrisma.user.findFirst({where: {id: aliceId}}))!.password;
+        await server.services.userService.updatePassword(aliceId, "alice-new-password-1");
+
+        const input = {name: "late", fullAccess: true, roles: [], expiresAt: null, idleDays: null};
+        await expect(server.services.accessTokenService.create(aliceId, input, confirmedHash)).rejects.toMatchObject({status: 403, code: "PASSWORD_CONFIRMATION_FAILED"});
+        expect(await fakePrisma.accessToken.count()).toBe(0);
+    });
+
+    it("records use only for accepted requests, so a refused one doesn't extend an idle token", async () => {
+        const aliceId = await createAlice();
+        const alice = await loginAgent(app, "alice", ALICE_PASSWORD);
+        const token = await createToken(alice, {name: "phone", idleDays: 3});
+        const before = (await fakePrisma.accessToken.findFirst())!;
+
+        // Promoted outside the API: admins need MFA, so her tokens stop authenticating.
+        const adminRole = await fakePrisma.role.findUnique({where: {name: "admin"}});
+        await fakePrisma.userRole.create({data: {userId: aliceId, roleId: adminRole!.id}});
+        advanceClock(DAY);
+        expect((await me(token)).body.data.user).toBeNull();
+
+        const after = (await fakePrisma.accessToken.findFirst())!;
+        expect(after.lastUsedAt).toBeNull();
+        expect(after.expiresAt).toEqual(before.expiresAt);
+    });
+
+    it("validates the expiry and the token count", async () => {
+        const aliceId = await createAlice();
+        const alice = await loginAgent(app, "alice", ALICE_PASSWORD);
+        for (const input of [{expiresAt: new Date(Date.now() - 1000).toISOString()}, {expiresAt: new Date(Date.now() + DAY).toISOString(), idleDays: 3}, {idleDays: 0}, {name: " "}]) {
+            expect((await postJson(alice, "/api/account/tokens", tokenBody(input))).status, JSON.stringify(input)).toBe(400);
+        }
+
+        for (let i = 0; i < 25; i++) await issueToken(server.services, aliceId, {name: `t${i}`});
+        const full = await postJson(alice, "/api/account/tokens", tokenBody());
+        expect(full.status).toBe(409);
+        expect(full.body.code).toBe("TOKEN_LIMIT");
+    });
+
+    it("rejects malformed tokens without a database lookup", async () => {
         let lookups = 0;
-        const findUnique = fakePrisma.user.findUnique;
-        fakePrisma.user.findUnique = async args => {
+        const findUnique = fakePrisma.accessToken.findUnique;
+        fakePrisma.accessToken.findUnique = async args => {
             lookups++;
             return findUnique(args);
         };
@@ -169,7 +299,7 @@ describe("API keys (H11)", () => {
             }
             expect(lookups).toBe(0);
         } finally {
-            fakePrisma.user.findUnique = findUnique;
+            fakePrisma.accessToken.findUnique = findUnique;
         }
     });
 });

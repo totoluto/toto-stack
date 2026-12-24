@@ -14,7 +14,7 @@ const ANON_TOKEN_TTL_MS = 12 * 60 * 60 * 1000;
 const NONCE_PATTERN = /^[A-Za-z0-9_-]{43}$/;
 
 /**
- * Whether the request authenticates with an `Authorization: Bearer` API key.
+ * Whether the request authenticates with an `Authorization: Bearer` access token.
  * Such requests are authenticated ONLY by the key (the session is ignored),
  * which is why they may skip CSRF: browsers never attach a Bearer header on
  * their own. Other schemes (e.g. Basic credentials a browser caches for a

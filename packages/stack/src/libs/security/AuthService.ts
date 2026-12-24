@@ -3,6 +3,7 @@ import {PrismaUserType, SessionUserType, UserAuthState, UserStatusType} from "@s
 import {requiresMfa, type Role} from "@shared/roles";
 import {Request, Response} from "express";
 import {UserService} from "@server/libs/services/UserService";
+import type {AccessTokenService} from "@server/libs/services/AccessTokenService";
 import type {SessionService} from "@server/libs/security/SessionService";
 import type {StackSessionUser} from "@server/libs/prisma/StackPrismaClient";
 import MfaService from "@server/libs/security/MfaService";
@@ -23,6 +24,7 @@ export class AuthService {
     /** @param sessionSecret - used (via HKDF) to fingerprint the credential a pending MFA login started with */
     public constructor(
         private readonly userService: UserService,
+        private readonly accessTokens: AccessTokenService,
         private readonly mfaService: MfaService,
         private readonly sessionService: SessionService,
         sessionSecret: string,
@@ -34,8 +36,10 @@ export class AuthService {
     /**
      * The authenticated user, freshly loaded from the database (roles included).
      * A request with an `Authorization: Bearer` header is authenticated ONLY by
-     * that API key; its session is ignored (so the CSRF exemption for Bearer
-     * requests can't be borrowed by a cookie session).
+     * that access token; its session is ignored (so the CSRF exemption for
+     * Bearer requests can't be borrowed by a cookie session). The user then has
+     * the token's roles: all of theirs for a full-access token, otherwise the
+     * ones the token was given.
      *
      * A session counts only within its absolute lifetime (from sign-in). Its
      * user is normally joined to the session read (no extra query); only
@@ -43,10 +47,13 @@ export class AuthService {
      * never authenticated: they have to sign in again and enroll.
      */
     public async authenticate(req: Request): Promise<SessionUserType | null> {
-        const apiKey = bearerToken(req);
-        if (apiKey !== null) {
-            const user = apiKey ? await this.userService.getByApiKey(apiKey) : null;
-            return user ? this.signedInUser(user) : null;
+        const token = bearerToken(req);
+        if (token !== null) {
+            const identity = token ? await this.accessTokens.find(token) : null;
+            const user = identity ? this.signedInUser(identity.user, identity.roles) : null;
+            // Only an accepted request is use, so a refused one can't keep an idle token alive.
+            if (user) await this.accessTokens.recordUse(identity!.token);
+            return user;
         }
 
         const userId = req.session.userId;
@@ -93,7 +100,8 @@ export class AuthService {
             const expiresAt = Date.now() + PENDING_TTL_MS;
             req.session.cookie.expires = new Date(expiresAt);
             const {secret, qrCode} = await this.mfaService.generate(user.username);
-            req.session.mfaEnrollment = {userId: user.id, secret, expiresAt, credential: this.credentialFingerprint(user)};
+            // Sealed like the stored secret: the session lives in the database too.
+            req.session.mfaEnrollment = {userId: user.id, secret: this.mfaService.sealSecret(secret), expiresAt, credential: this.credentialFingerprint(user)};
 
             return {user: null, authState: UserAuthState.MFA_SETUP, qrCode, key: secret};
         }
@@ -133,12 +141,14 @@ export class AuthService {
             return this.loginFailed();
         }
 
-        const step = this.mfaService.verify(token, pending.secret);
+        const secret = this.mfaService.openSecret(pending.secret);
+        const step = this.mfaService.verify(token, secret);
         if (step === null) {
             return {user: null, authState: UserAuthState.MFA_SETUP};
         }
 
-        if (!(await this.userService.enableMfa(user.id, this.mfaService.sealSecret(pending.secret), step))) {
+        // Signs out every other session of the user with it; this pending one is replaced below.
+        if (!(await this.userService.enableMfa(user.id, this.mfaService.sealSecret(secret), step, req.sessionID))) {
             await this.sessionService.destroy(req);
             return this.loginFailed();
         }
@@ -146,7 +156,6 @@ export class AuthService {
         const userSession = this.toSessionUser(user);
         // Regenerating drops the pending enrollment (and its secret) with the old session.
         await this.sessionService.establish(req, userSession);
-        await this.userService.revokeOtherSessions(user.id, req.sessionID);
 
         return {user: userSession, authState: UserAuthState.AUTHENTICATED};
     }
@@ -239,8 +248,10 @@ export class AuthService {
         return {user: null, authState: UserAuthState.LOGIN};
     }
 
-    private signedInUser(user: StackSessionUser): SessionUserType | null {
-        return !user.otpEnabled && this.requiresMfa(this.roleNames(user)) ? null : this.toSessionUser(user);
+    /** The MFA rule follows the user's own roles, also when a token narrows the roles the request gets. */
+    private signedInUser(user: StackSessionUser, tokenRoles?: string[]): SessionUserType | null {
+        if (!user.otpEnabled && this.requiresMfa(this.roleNames(user))) return null;
+        return {...this.toSessionUser(user), ...(tokenRoles ? {roles: tokenRoles} : {})};
     }
 
     /** Whether these roles must use MFA: owner, admin and the app's `security.mfaRoles`. */

@@ -1,7 +1,7 @@
 import {vi} from "vitest";
 import {Express} from "express";
 import request, {Agent} from "supertest";
-import {createServer, Server, StackConfig, type StackServices} from "toto-stack";
+import {createServer, Server, StackConfig, type AccessTokenInput, type StackServices} from "toto-stack";
 import {generateSync} from "@otplib/totp";
 import {crypto as nodeCryptoPlugin} from "@otplib/plugin-crypto-node";
 import {base32} from "@otplib/plugin-base32-scure";
@@ -109,6 +109,11 @@ export async function enableMfa(services: Pick<StackServices, "userService" | "m
     const {secret} = await services.mfaService.generate("test");
     await services.userService.enableMfa(userId, services.mfaService.sealSecret(secret), 0);
     return secret;
+}
+
+/** A full-access, non-expiring access token for the user (Bearer). */
+export function issueToken(services: Pick<StackServices, "accessTokenService">, userId: number, input: Partial<AccessTokenInput> = {}): Promise<string> {
+    return services.accessTokenService.create(userId, {name: "test", fullAccess: true, roles: [], expiresAt: null, idleDays: null, ...input}).then(({token}) => token);
 }
 
 // Runs the initial owner setup (username + password + TOTP) through the API.

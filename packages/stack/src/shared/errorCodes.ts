@@ -17,7 +17,7 @@ export const ErrorCode = {
     INVALID_JSON: "INVALID_JSON",
     /** 400: the body failed schema validation; `details` lists the issues ({path, message}). */
     VALIDATION_FAILED: "VALIDATION_FAILED",
-    /** 401: not signed in (no or expired session, invalid API key). */
+    /** 401: not signed in (no or expired session, invalid or expired access token). */
     UNAUTHORIZED: "UNAUTHORIZED",
     /** 403: signed in, but missing the required role. */
     FORBIDDEN: "FORBIDDEN",
@@ -88,6 +88,14 @@ export const ErrorCode = {
     CANNOT_CHANGE_OWN_ROLES: "CANNOT_CHANGE_OWN_ROLES",
     /** 403: owners can't be deleted or have their roles changed; admins can't delete or change admins. */
     USER_PROTECTED: "USER_PROTECTED",
+
+    // Access tokens (/api/account/tokens)
+    /** 404: no such token, or not one of the user's. */
+    TOKEN_NOT_FOUND: "TOKEN_NOT_FOUND",
+    /** 409: the user already has the maximum number of tokens. */
+    TOKEN_LIMIT: "TOKEN_LIMIT",
+    /** 400: a token can only get roles its user has. */
+    TOKEN_ROLE_NOT_OWNED: "TOKEN_ROLE_NOT_OWNED",
 
     // Notifications (/api/notifications)
     /** 503: OTP_ENCRYPTION_KEY is not set, so channels can't be stored. */

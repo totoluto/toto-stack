@@ -59,6 +59,24 @@ export const revokeSessionSchema = z.object({
 
 export type RevokeSessionPayload = z.infer<typeof revokeSessionSchema>;
 
+/**
+ * A new access token. `roles` are role names of the user and only count
+ * without `fullAccess`. Expiry: a future `expiresAt`, or `idleDays` (expires
+ * after that many days without use), or neither (never expires).
+ */
+export const createAccessTokenSchema = z.object({
+    password: passwordField,
+    name: z.string().trim().min(1).max(100),
+    fullAccess: z.boolean(),
+    roles: z.array(z.string().min(1).max(64)).max(100),
+    expiresAt: z.iso.datetime({offset: true}).nullable(),
+    idleDays: z.number().int().min(1).max(3650).nullable(),
+}).strict()
+    .refine(token => token.expiresAt === null || token.idleDays === null, {message: "Set expiresAt or idleDays, not both."})
+    .refine(token => token.expiresAt === null || Date.parse(token.expiresAt) > Date.now(), {message: "expiresAt must be in the future.", path: ["expiresAt"]});
+
+export type CreateAccessTokenPayload = z.infer<typeof createAccessTokenSchema>;
+
 export const mfaDisableSchema = z.object({
     password: passwordField,
     token: otpField,

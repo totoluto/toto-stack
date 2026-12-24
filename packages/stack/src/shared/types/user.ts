@@ -32,8 +32,6 @@ export type PrismaUserType = {
     id: number;
     username: string;
     password: string;
-    /** SHA-256 of the user's API key; null until the user issues one. */
-    apiKey: string | null;
     otpSecret: string | null;
     otpEnabled: boolean;
     /** Last accepted TOTP time step (replay protection). */

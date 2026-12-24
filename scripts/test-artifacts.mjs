@@ -377,6 +377,8 @@ createServer({prisma, services: () => ({greeter: new Greeter()}), routes: servic
 // @ts-expect-error routes only see the services that exist
 createServer({prisma, routes: services => [new HelloRoute(services.greeter)]});
 createServer({prisma, roles: ["docker-admin"], security: {mfaRoles: ["docker-admin"]}});
+// Access tokens: a subset of the user's roles and an expiry
+createServer({prisma, services: stack => ({tokens: stack.accessTokenService}), hooks: {onReady: services => void services.tokens.create(1, {name: "CI", fullAccess: false, roles: ["editor"], expiresAt: null, idleDays: 90})}});
 
 export const token: SessionData["csrfToken"] = "token";
 export const sameRole: typeof Role = SharedRole;

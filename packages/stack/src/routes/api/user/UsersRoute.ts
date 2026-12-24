@@ -22,8 +22,8 @@ import {rateLimitClientKey} from "@server/libs/security/clientIp";
  *   every role it holds, and for a change also every new role (an admin
  *   can't delete or demote an admin). Owners are never deleted or changed
  *   here, and nobody deletes their own account or changes their own roles.
- * - Responses never contain password hashes, TOTP secrets or API keys. New
- *   users have no API key; each user issues their own (/api/account/api-key).
+ * - Responses never contain password hashes, TOTP secrets or access tokens.
+ *   New users have no tokens; each user creates their own (/api/account/tokens).
  * - userService.createUser() turns a taken username (also when created
  *   concurrently) into a 409 USERNAME_TAKEN.
  */

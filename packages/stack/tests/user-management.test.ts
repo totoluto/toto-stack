@@ -32,20 +32,20 @@ describe("user management", () => {
         return agent;
     }
 
-    async function issueKey(agent: Agent, password: string): Promise<string> {
-        const res = await postJson(agent, "/api/account/api-key", {password});
-        expect(res.status).toBe(200);
-        return res.body.data.apiKey;
+    async function issueKey(agent: Agent, password: string, name = "CI"): Promise<string> {
+        const res = await postJson(agent, "/api/account/tokens", {password, name, fullAccess: true, roles: [], expiresAt: null, idleDays: null});
+        expect(res.status).toBe(201);
+        return res.body.data.token;
     }
 
-    it("lets an owner create users without handing out API keys", async () => {
+    it("lets an owner create users without handing out access tokens", async () => {
         const res = await postJson(owner, "/api/users", {currentPassword: OWNER_PASSWORD, username: "admin", password: ADMIN_PASSWORD, roles: ["admin"]});
 
         expect(res.status).toBe(201);
         expect(res.body.data.user.roles).toContain("admin");
-        expect(res.body.data.apiKey).toBeUndefined();
+        expect(res.body.data.token).toBeUndefined();
 
-        // Users issue their own key
+        // Users create their own tokens
         const key = await issueKey(await login("admin", ADMIN_PASSWORD), ADMIN_PASSWORD);
         expect(key).toMatch(/^toto_/);
 
@@ -81,7 +81,7 @@ describe("user management", () => {
         expect(usernames).toEqual(expect.arrayContaining(["owner", "admin", "member"]));
         for (const user of res.body.data.users) {
             expect(user.password).toBeUndefined();
-            expect(user.apiKey).toBeUndefined();
+            expect(user.tokens).toBeUndefined();
             expect(user.otpSecret).toBeUndefined();
             expect(user.otpLastUsedStep).toBeUndefined();
         }
@@ -98,7 +98,7 @@ describe("user management", () => {
         expect(res.status).toBe(403);
     });
 
-    it("authenticates API clients via hashed Bearer keys", async () => {
+    it("authenticates API clients via hashed Bearer tokens", async () => {
         await createUser("admin", ADMIN_PASSWORD, ["admin"]);
         const key = await issueKey(await login("admin", ADMIN_PASSWORD), ADMIN_PASSWORD);
 
@@ -109,15 +109,18 @@ describe("user management", () => {
         expect(bad.status).toBe(401);
     });
 
-    it("rotates the API key and invalidates the old one", async () => {
+    it("deletes one access token and keeps the others", async () => {
         await createUser("admin", ADMIN_PASSWORD, ["admin"]);
         const admin = await login("admin", ADMIN_PASSWORD);
-        const oldKey = await issueKey(admin, ADMIN_PASSWORD);
+        const oldKey = await issueKey(admin, ADMIN_PASSWORD, "old");
 
-        const denied = await postJson(admin, "/api/account/api-key", {password: "wrong-password"});
+        const denied = await postJson(admin, "/api/account/tokens", {password: "wrong-password", name: "x", fullAccess: true, roles: [], expiresAt: null, idleDays: null});
         expect(denied.status).toBe(403);
 
-        const newKey = await issueKey(admin, ADMIN_PASSWORD);
+        const newKey = await issueKey(admin, ADMIN_PASSWORD, "new");
+        const old = (await admin.get("/api/account")).body.data.tokens.find((token: {name: string}) => token.name === "old");
+        expect((await del(admin, `/api/account/tokens/${old.id}`)).status).toBe(200);
+        expect((await del(admin, `/api/account/tokens/${old.id}`)).body.code).toBe("TOKEN_NOT_FOUND");
 
         const viaOld = await agentFor(app).get("/api/users").set("Authorization", `Bearer ${oldKey}`);
         expect(viaOld.status).toBe(401);
@@ -213,7 +216,7 @@ describe("user management", () => {
         expect(res.body.code).toBe("MFA_NOT_PENDING");
     });
 
-    it("stops authenticating an admin whose MFA is off (existing sessions and API keys)", async () => {
+    it("stops authenticating an admin whose MFA is off (existing sessions and access tokens)", async () => {
         await createUser("member", MEMBER_PASSWORD);
         const member = await login("member", MEMBER_PASSWORD);
         const key = await issueKey(member, MEMBER_PASSWORD);

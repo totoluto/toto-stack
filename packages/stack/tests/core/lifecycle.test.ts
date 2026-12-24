@@ -9,7 +9,7 @@ import request from "supertest";
 import {BackgroundService, BaseRoute} from "toto-stack";
 import fakePrisma, {resetFakeDb} from "../fakePrisma";
 import {makeServer} from "./support";
-import {enableMfa} from "../helpers";
+import {enableMfa, issueToken} from "../helpers";
 
 type Server = ReturnType<typeof makeServer>;
 const servers: Server[] = [];
@@ -223,7 +223,7 @@ describe("createApp() and per-instance state (H3/L22)", () => {
         await first.createApp();
         expect(setupCached(first)).toBe(false);
 
-        await fakePrisma.user.create({data: {username: "owner", password: "x", apiKey: "k"}});
+        await fakePrisma.user.create({data: {username: "owner", password: "x"}});
         const second = makeServer();
         await second.createApp();
 
@@ -326,8 +326,8 @@ describe("built-in routes (M10/M11)", () => {
         expect(users.body.code).toBe("UNAUTHORIZED");
         expect((await request(app).get("/api/auth/me")).body.data.authState).toBe("setup");
         expect((await request(app).get("/api/notifications")).status).toBe(401);
-        // Mounted: an invalid API key is a 401, not a 404.
-        expect((await request(app).delete("/api/account/api-key").set("Authorization", "Bearer toto_invalid")).status).toBe(401);
+        // Mounted: an invalid access token is a 401, not a 404.
+        expect((await request(app).delete("/api/account/tokens/1").set("Authorization", "Bearer toto_invalid")).status).toBe(401);
     });
 
     it("mounts app routes after the built-ins (the template's status)", async () => {
@@ -336,8 +336,8 @@ describe("built-in routes (M10/M11)", () => {
         const {userService} = server.services;
         const boss = await userService.createUser("boss", "a-long-password", ["owner"]);
     await enableMfa(server.services, boss.id);
-    const apiKey = await userService.issueApiKey(boss.id);
-        const asOwner = (path: string) => request(app).get(path).set("Authorization", `Bearer ${apiKey}`);
+    const token = await issueToken(server.services, boss.id);
+        const asOwner = (path: string) => request(app).get(path).set("Authorization", `Bearer ${token}`);
 
         expect((await asOwner("/api/users")).body.data.users).toEqual([expect.objectContaining({username: "boss", roles: ["owner"]})]);
         expect((await asOwner("/api/notifications")).body.data.events).toEqual([{key: "deploy.done", label: "Deploy finished", levels: []}]);

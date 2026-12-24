@@ -2,7 +2,7 @@ import {beforeEach, describe, expect, it} from "vitest";
 import request from "supertest";
 import {createServer} from "toto-stack";
 import {createFakePrisma} from "../fakePrisma";
-import {enableMfa} from "../helpers";
+import {enableMfa, issueToken} from "../helpers";
 
 const OWNER_PASSWORD = "owner-password-123";
 
@@ -15,7 +15,7 @@ describe("built-in user API", () => {
         const {userService} = server.services;
         const owner = await userService.createUser("owner", OWNER_PASSWORD, ["owner"]);
         await enableMfa(server.services, owner.id);
-        const key = await userService.issueApiKey(owner.id);
+        const key = await issueToken(server.services, owner.id);
         return {app, prisma, server, key, owner};
     }
 
@@ -54,7 +54,7 @@ describe("built-in user API", () => {
     it("denies all user management endpoints to ordinary users", async () => {
         const {app, server} = ctx;
         const member = await server.services.userService.createUser("member", "member-password-123");
-        const key = await server.services.userService.issueApiKey(member.id);
+        const key = await issueToken(server.services, member.id);
         for (const req of [request(app).get("/api/users"), request(app).post("/api/users").send({username: "other", password: "other-password-123", currentPassword: "member-password-123"}), request(app).delete("/api/users/1").send({currentPassword: "member-password-123"})]) {
             const res = await req.set("Authorization", `Bearer ${key}`);
             expect(res.status).toBe(403);
@@ -85,7 +85,6 @@ describe("built-in user API", () => {
         expect(res.status).toBe(200);
         const lookups = prisma.$fake.calls.slice(start).filter(call => call.model === "user" && (call.operation === "findFirst" || call.operation === "findUnique"));
         expect(lookups).toEqual([
-            expect.objectContaining({operation: "findUnique"}), // Bearer authentication
             expect.objectContaining({operation: "findUnique", args: {
                 where: {id: member.id},
                 select: {id: true, username: true, otpEnabled: true, roles: {select: {role: {select: {name: true}}}}},
@@ -106,11 +105,11 @@ describe("built-in user API", () => {
             expect(res.status, id).toBe(400);
             expect(res.body.code, id).toBe("INVALID_USER_ID");
         }
-        const userQueries = prisma.$fake.calls.slice(start).filter(call => call.model === "user");
         // Only the Bearer authentication lookup is allowed for each request.
-        expect(userQueries).toHaveLength(ids.length);
-        for (const query of userQueries) {
-            expect(query).toMatchObject({operation: "findUnique", args: {where: {apiKey: expect.any(String)}}});
+        const queries = prisma.$fake.calls.slice(start).filter(call => call.operation.startsWith("find"));
+        expect(queries).toHaveLength(ids.length);
+        for (const query of queries) {
+            expect(query).toMatchObject({model: "accessToken", operation: "findUnique", args: {where: {tokenHash: expect.any(String)}}});
         }
     });
 });

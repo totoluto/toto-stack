@@ -201,6 +201,28 @@ describe("MFA login flow (M6, M15)", () => {
     });
 });
 
+describe("pending TOTP secrets (L37)", () => {
+    it("are sealed in the session rows while account MFA and sign-in enrollment are pending", async () => {
+        const otpEncryptionKey = "c6d2d8797bfc0e7966c30ed330f5277132da58da6880aaae358708efbb037c6f";
+        const {app, owner} = await serverWithOwner({security: {otpEncryptionKey}}, OWNER_PASSWORD);
+        const inSessions = (text: string) => fakePrisma.$fake.rows("session").some(row => JSON.stringify(row.data).includes(text));
+
+        await createUserVia(owner, "erin", "erin-password-123");
+        const erin = await loginAgent(app, "erin", "erin-password-123");
+        const started = (await postJson(erin, "/api/account/mfa/start", {password: "erin-password-123"})).body.data;
+        expect(inSessions(started.key)).toBe(false);
+        expect(inSessions("enc:v1:")).toBe(true);
+        expect((await postJson(erin, "/api/account/mfa/verify", {token: totp(started.key)})).status).toBe(200);
+
+        await createUserVia(owner, "adam", "adam-password-123", ["admin"]);
+        const adam = agentFor(app);
+        const login = (await postJson(adam, "/api/auth/login", {username: "adam", password: "adam-password-123"})).body.data;
+        expect(login.authState).toBe("mfa-setup");
+        expect(inSessions(login.key)).toBe(false);
+        expect((await postJson(adam, "/api/auth/login/enroll", {token: totp(login.key)})).body.data.authState).toBe("authenticated");
+    });
+});
+
 describe("session freshness (L17, L18)", () => {
     it("/me returns roles from the database, not the session", async () => {
         const {app, owner} = await serverWithOwner({roles: ["editor"]}, OWNER_PASSWORD);

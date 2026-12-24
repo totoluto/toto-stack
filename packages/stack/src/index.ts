@@ -41,6 +41,7 @@ export type {
     StackSessionLoadRow,
     StackSessionUser,
     StackNotificationChannelRow,
+    StackAccessTokenRow,
     StackJsonObject,
     StackJsonValue,
     StackTransactionClient,
@@ -84,6 +85,7 @@ export {
 // Built-in services (reachable via StackServices; exported as types only)
 export type {AuthService} from "@server/libs/security/AuthService";
 export type {UserService} from "@server/libs/services/UserService";
+export type {AccessTokenService, AccessTokenInput, AccessTokenSummary} from "@server/libs/services/AccessTokenService";
 export type {default as MfaService} from "@server/libs/security/MfaService";
 export type {AuthRateLimiter} from "@server/libs/security/AuthRateLimiter";
 export type {RequestSecurity} from "@server/libs/security/RequestSecurity";

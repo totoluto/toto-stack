@@ -203,7 +203,6 @@ describe("first-run setup (C3)", () => {
         expect(owner?.password).toMatch(/^\$argon2id\$v=19\$m=19456,t=2,p=1\$/);
         expect(owner?.otpEnabled).toBe(true);
         expect(owner?.otpLastUsedStep).toBe(Math.floor(Date.now() / 30_000));
-        expect(owner?.apiKey).toBeNull();
     });
 
     it("discloses only the auth state on /api/auth/me", async () => {

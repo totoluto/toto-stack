@@ -3,7 +3,7 @@ import request from "supertest";
 import {BaseRoute, canGrantRole, hasAnyRole, Role} from "toto-stack";
 import fakePrisma, {resetFakeDb} from "../fakePrisma";
 import {makeServer} from "./support";
-import {enableMfa} from "../helpers";
+import {enableMfa, issueToken} from "../helpers";
 
 class EditorRoute extends BaseRoute {
     constructor() {
@@ -48,7 +48,7 @@ describe("role sync at boot (H5)", () => {
     it("never deletes roles or role assignments that exist in the database", async () => {
         await fakePrisma.role.createMany({data: [{name: "owner"}, {name: "admin"}, {name: "legacy"}]});
         const user = await fakePrisma.user.create({
-            data: {username: "ed", password: "x", apiKey: "k", roles: {create: [{role: {connect: {name: "legacy"}}}]}},
+            data: {username: "ed", password: "x", roles: {create: [{role: {connect: {name: "legacy"}}}]}},
         });
 
         await makeServer({roles: ["editor"]}).createApp();
@@ -81,7 +81,7 @@ describe("role checks on routes", () => {
         for (const [name, roles] of [["owner", [Role.OWNER]], ["admin", [Role.ADMIN]], ["editor", ["editor"]], ["member", []]] as const) {
             const user = await userService.createUser(name, "a-long-password", [...roles]);
             await enableMfa(server.services, user.id);
-            keys[name] = await userService.issueApiKey(user.id);
+            keys[name] = await issueToken(server.services, user.id);
         }
     });
 

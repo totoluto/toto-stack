@@ -72,37 +72,40 @@ describe("database calls per request (H8)", () => {
 
         const selects: unknown[] = [];
         const sessionFind = fakePrisma.session.findUnique;
-        const userFind = fakePrisma.user.findUnique;
+        const tokenFind = fakePrisma.accessToken.findUnique;
         fakePrisma.session.findUnique = async args => {
             selects.push(args.select);
             return sessionFind(args);
         };
-        fakePrisma.user.findUnique = async args => {
+        fakePrisma.accessToken.findUnique = async args => {
             selects.push(args.select);
-            return userFind(args);
+            return tokenFind(args);
         };
 
         try {
-            const issued = await postJson(user, "/api/account/api-key", {password: "user-password-123"});
-            const apiKey: string = issued.body.data.apiKey;
+            const issued = await postJson(user, "/api/account/tokens", {password: "user-password-123", name: "CI", fullAccess: true, roles: [], expiresAt: null, idleDays: null});
+            const token: string = issued.body.data.token;
             counter.reset();
             selects.length = 0;
 
-            const viaKey = await request(app).get("/api/auth/me").set("Authorization", `Bearer ${apiKey}`);
-            expect(viaKey.body.data.user.username).toBe("user");
-            expect(counter.calls).toEqual(["user.findUnique"]);
+            // One lookup; the first use is recorded, later ones within 5 minutes are not.
+            const viaToken = await request(app).get("/api/auth/me").set("Authorization", `Bearer ${token}`);
+            expect(viaToken.body.data.user.username).toBe("user");
+            expect(counter.calls).toEqual(["accessToken.findUnique", "accessToken.updateMany"]);
+            counter.reset();
+            await request(app).get("/api/auth/me").set("Authorization", `Bearer ${token}`);
+            expect(counter.calls).toEqual(["accessToken.findUnique"]);
 
             await user.get("/api/auth/me");
         } finally {
             fakePrisma.session.findUnique = sessionFind;
-            fakePrisma.user.findUnique = userFind;
+            fakePrisma.accessToken.findUnique = tokenFind;
         }
 
         const userSelect = {id: true, username: true, otpEnabled: true, roles: {select: {role: {select: {name: true}}}}};
-        expect(selects).toEqual([
-            userSelect,
-            {data: true, createdAt: true, lastSeenAt: true, expiresAt: true, user: {select: userSelect}},
-        ]);
+        const tokenRoles = {select: {userRole: {select: {role: {select: {name: true}}}}}};
+        expect(selects[0]).toEqual({id: true, fullAccess: true, expiresAt: true, idleDays: true, lastUsedAt: true, roles: tokenRoles, user: {select: userSelect}});
+        expect(selects.at(-1)).toEqual({data: true, createdAt: true, lastSeenAt: true, expiresAt: true, user: {select: userSelect}});
     });
 
     it("falls back to a narrow user query when the session was not loaded in this request", async () => {

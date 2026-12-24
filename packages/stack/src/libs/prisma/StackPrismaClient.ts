@@ -2,7 +2,7 @@
  * Structural types for the subset of a generated Prisma client that
  * toto-stack calls. Any client generated from a schema containing the
  * stack's base models (User, UserRole, Role, Session, SetupLock,
- * NotificationChannel) satisfies it -
+ * NotificationChannel, AccessToken, AccessTokenRole) satisfies it -
  * including `$extends(...)` clients and the in-memory fake used in tests.
  * Apps may add columns/models; they are preserved at runtime.
  *
@@ -21,7 +21,6 @@ export type StackUserRow = {
     id: number;
     username: string;
     password: string;
-    apiKey: string | null;
     otpSecret: string | null;
     otpEnabled: boolean;
     otpLastUsedStep: number | null;
@@ -53,8 +52,8 @@ export type StackSessionRow = {
 };
 
 /**
- * The user columns loaded to authenticate a request: no password, API key or
- * TOTP secret. `otpEnabled` decides whether an owner/admin may sign in.
+ * The user columns loaded to authenticate a request: no password or TOTP
+ * secret. `otpEnabled` decides whether an owner/admin may sign in.
  * Used for the user joined to a session and for Bearer lookups.
  */
 export const SESSION_USER_SELECT = {
@@ -72,9 +71,38 @@ export type StackSessionUser = {
     roles: {role: {name: string}}[];
 };
 
-/** Only the credential flags needed by the account screen. API key hash stays internal. */
-export const ACCOUNT_SELECT = {...SESSION_USER_SELECT, apiKey: true} as const;
-export type StackAccountRow = StackSessionUser & Pick<StackUserRow, "otpEnabled" | "apiKey">;
+/** An AccessToken row. */
+export type StackAccessTokenRow = {
+    id: number;
+    userId: number;
+    name: string;
+    tokenHash: string;
+    fullAccess: boolean;
+    expiresAt: Date | null;
+    idleDays: number | null;
+    lastUsedAt: Date | null;
+    createdAt: Date;
+};
+
+const TOKEN_ROLES_SELECT = {select: {userRole: {select: {role: {select: {name: true}}}}}} as const;
+type StackTokenRoles = {roles: {userRole: {role: {name: string}}}[]};
+
+/** What authenticating a Bearer token loads: the token's limits, its roles and its user (no credential columns). */
+export const TOKEN_AUTH_SELECT = {
+    id: true, fullAccess: true, expiresAt: true, idleDays: true, lastUsedAt: true,
+    roles: TOKEN_ROLES_SELECT,
+    user: {select: SESSION_USER_SELECT},
+} as const;
+export type StackTokenAuthRow = Pick<StackAccessTokenRow, "id" | "fullAccess" | "expiresAt" | "idleDays" | "lastUsedAt"> & StackTokenRoles & {
+    user: StackSessionUser;
+};
+
+/** A token as the account screen lists it; the hash stays internal. */
+export const TOKEN_LIST_SELECT = {
+    id: true, name: true, fullAccess: true, expiresAt: true, idleDays: true, lastUsedAt: true, createdAt: true,
+    roles: TOKEN_ROLES_SELECT,
+} as const;
+export type StackTokenListRow = Omit<StackAccessTokenRow, "userId" | "tokenHash"> & StackTokenRoles;
 
 /** Session metadata only; never read the session payload for account listings. */
 export const ACCOUNT_SESSION_SELECT = {
@@ -121,7 +149,7 @@ export type StackJsonValue = string | number | boolean | null | StackJsonObject 
 
 type IncludeRoles = {roles: {include: {role: true}}};
 type SessionUserSelect = typeof SESSION_USER_SELECT;
-type UserUniqueWhere = {id: number} | {username: string} | {apiKey: string};
+type UserUniqueWhere = {id: number} | {username: string};
 
 type UserCreateData = {
     username: string;
@@ -176,22 +204,23 @@ export interface StackPrismaClient {
         findFirst(args: {where?: {id?: number; username?: string}; include: IncludeRoles}): Promise<StackUserWithRoles | null>;
         /** Unique-index lookups of the credential-free columns (authentication). */
         findUnique(args: {where: UserUniqueWhere; select: SessionUserSelect}): Promise<StackSessionUser | null>;
-        /** Account identity and credential flags; the stored API-key hash stays internal. */
-        findUniqueOrThrow(args: {where: {id: number}; select: typeof ACCOUNT_SELECT}): Promise<StackAccountRow>;
+        /** Account identity and credential flags. */
+        findUniqueOrThrow(args: {where: {id: number}; select: SessionUserSelect}): Promise<StackSessionUser>;
         findMany(args: {
             select: {id: true; username: true; otpEnabled: true; createdAt: true; roles: IncludeRoles["roles"]};
         }): Promise<(Pick<StackUserRow, "id" | "username" | "otpEnabled" | "createdAt"> & {roles: StackUserRoleRow[]})[]>;
         update(args: {
             where: {id: number};
-            data: {password?: string; apiKey?: string | null; otpSecret?: string | null; otpEnabled?: boolean; otpLastUsedStep?: number | null};
+            data: {password?: string; otpSecret?: string | null; otpEnabled?: boolean; otpLastUsedStep?: number | null};
         }): Promise<unknown>;
         updateMany(args: {
             where: {
                 id: number;
                 otpEnabled?: boolean;
+                password?: string;
                 OR?: ({otpLastUsedStep: null} | {otpLastUsedStep: {lt: number}})[];
             };
-            data: {otpEnabled?: boolean; otpSecret?: string; otpLastUsedStep: number};
+            data: {otpEnabled?: boolean; otpSecret?: string; otpLastUsedStep?: number; updatedAt?: Date; password?: string};
         }): Promise<{count: number}>;
         count(): Promise<number>;
     };
@@ -222,17 +251,44 @@ export interface StackPrismaClient {
         updateMany(args: {where: {id: number}; data: Partial<NotificationChannelWrite>}): Promise<{count: number}>;
         delete(args: {where: {id: number}}): Promise<unknown>;
     };
+    accessToken: {
+        findUnique(args: {where: {tokenHash: string}; select: typeof TOKEN_AUTH_SELECT}): Promise<StackTokenAuthRow | null>;
+        findMany(args: {where: {userId: number}; select: typeof TOKEN_LIST_SELECT; orderBy: {createdAt: "desc"}}): Promise<StackTokenListRow[]>;
+        count(args: {where: {userId: number}}): Promise<number>;
+        /** Records use at most every few minutes (the `lastUsedAt` condition), so authenticating rarely writes. */
+        updateMany(args: {
+            where: {id: number; OR: ({lastUsedAt: null} | {lastUsedAt: {lt: Date}})[]};
+            data: {lastUsedAt: Date; expiresAt?: Date};
+        }): Promise<{count: number}>;
+        deleteMany(args: {where: {userId: number; id?: number}}): Promise<{count: number}>;
+    };
     $queryRaw(query: TemplateStringsArray, ...values: unknown[]): Promise<unknown>;
-    /** Interactive transaction (first-owner setup, replacing a user's roles). */
+    /** Interactive transaction (first-owner setup, changing a user's roles or password, creating a token). */
     $transaction<R>(fn: (tx: StackTransactionClient) => Promise<R>): Promise<R>;
 }
 
 /** The delegates the stack uses inside $transaction. */
 export type StackTransactionClient = {
-    user: Pick<StackPrismaClient["user"], "count" | "create" | "findUnique">;
+    user: Pick<StackPrismaClient["user"], "count" | "create" | "findUnique" | "update" | "updateMany">;
     setupLock: SetupLockDelegate;
+    session: Pick<StackPrismaClient["session"], "deleteMany">;
     userRole: {
-        deleteMany(args: {where: {userId: number}}): Promise<{count: number}>;
+        findMany(args: {where: {userId: number}; select: {id: true; role: {select: {name: true}}}}): Promise<{id: number; role: {name: string}}[]>;
+        deleteMany(args: {where: {id: {in: number[]}}}): Promise<{count: number}>;
         create(args: {data: {user: {connect: {id: number}}; role: {connect: {name: string}}}}): Promise<unknown>;
+    };
+    accessToken: Pick<StackPrismaClient["accessToken"], "deleteMany" | "count"> & {
+        create(args: {
+            data: {
+                userId: number;
+                name: string;
+                tokenHash: string;
+                fullAccess: boolean;
+                expiresAt: Date | null;
+                idleDays: number | null;
+                roles: {create: {userRole: {connect: {id: number}}}[]};
+            };
+            select: {id: true};
+        }): Promise<{id: number}>;
     };
 };

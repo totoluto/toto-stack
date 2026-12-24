@@ -67,7 +67,8 @@ export class SetupRoute extends BaseRoute {
             req.session.setup = {
                 username,
                 passwordHash,
-                secret,
+                // Sealed like the stored secret: the session lives in the database too.
+                secret: mfaService.sealSecret(secret),
                 tokenFingerprint: fingerprint,
                 expiresAt,
             };
@@ -103,7 +104,8 @@ export class SetupRoute extends BaseRoute {
                 return;
             }
 
-            const step = mfaService.verify(token, setup.secret);
+            const secret = mfaService.openSecret(setup.secret);
+            const step = mfaService.verify(token, secret);
             if (step === null) {
                 return respond<UserStatusType>(res, 200, "success", "Setup verification failed", {
                     user: null,
@@ -114,7 +116,7 @@ export class SetupRoute extends BaseRoute {
             const owner = await setupService.completeSetup({
                 username: setup.username,
                 passwordHash: setup.passwordHash,
-                otpSecret: mfaService.sealSecret(setup.secret),
+                otpSecret: mfaService.sealSecret(secret),
                 otpLastUsedStep: step,
             });
 

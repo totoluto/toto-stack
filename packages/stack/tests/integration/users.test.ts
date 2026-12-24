@@ -1,7 +1,7 @@
 import {expect, it} from "vitest";
 import type {Express} from "express";
 import type {Agent} from "supertest";
-import {agentFor, completeSetup, csrf, del, postJson, totp} from "../helpers";
+import {agentFor, completeSetup, csrf, del, postJson, putJson, totp} from "../helpers";
 import {createRealServer, describeDb, useDatabase} from "./support";
 
 const OWNER_PASSWORD = "owner-password-123";
@@ -87,12 +87,12 @@ describeDb("users on MariaDB", () => {
         const {app, owner, createUser} = await withOwner();
         await createUser("bob", BOB_PASSWORD);
         const bob = await login(app, "bob", BOB_PASSWORD);
-        expect((await postJson(bob, "/api/account/api-key", {password: BOB_PASSWORD})).status).toBe(200);
+        expect((await postJson(bob, "/api/account/tokens", {password: BOB_PASSWORD, name: "CI", fullAccess: true, roles: [], expiresAt: null, idleDays: null})).status).toBe(201);
 
         // The secrets exist in the database ...
         const stored = await db.prisma().user.findMany();
         expect(stored.every(user => typeof user.password === "string")).toBe(true);
-        expect(stored.some(user => typeof user.apiKey === "string")).toBe(true);
+        expect(await db.prisma().accessToken.count()).toBe(1);
         expect(stored.some(user => typeof user.otpSecret === "string")).toBe(true);
 
         // ... but never leave through the API.
@@ -100,8 +100,45 @@ describeDb("users on MariaDB", () => {
         expect(res.status).toBe(200);
         expect(res.body.data.users).toHaveLength(2);
         for (const user of res.body.data.users) {
-            for (const secret of ["password", "apiKey", "otpSecret", "otpLastUsedStep"]) expect(user).not.toHaveProperty(secret);
+            for (const secret of ["password", "tokens", "otpSecret", "otpLastUsedStep"]) expect(user).not.toHaveProperty(secret);
         }
         expect(JSON.stringify(res.body)).not.toMatch(/\$argon2id\$|toto_/);
+    });
+
+    it("takes a role from a user's tokens through the foreign key, and deletes tokens with their user", async () => {
+        const {app, owner, createUser} = await withOwner({roles: ["editor", "viewer"]});
+        const bobId = (await createUser("bob", BOB_PASSWORD, ["editor", "viewer"])).body.data.user.id;
+        const bob = await login(app, "bob", BOB_PASSWORD);
+        const created = await postJson(bob, "/api/account/tokens", {password: BOB_PASSWORD, name: "CI", fullAccess: false, roles: ["editor", "viewer"], expiresAt: null, idleDays: null});
+        const me = () => agentFor(app).get("/api/auth/me").set("Authorization", `Bearer ${created.body.data.token}`);
+        expect((await me()).body.data.user.roles.sort()).toEqual(["editor", "viewer"]);
+
+        expect((await putJson(owner, `/api/users/${bobId}/roles`, {roles: ["viewer"], currentPassword: OWNER_PASSWORD})).status).toBe(200);
+        expect((await me()).body.data.user.roles).toEqual(["viewer"]);
+        expect(await db.prisma().accessTokenRole.count()).toBe(1);
+
+        expect((await del(owner, `/api/users/${bobId}`, {currentPassword: OWNER_PASSWORD})).status).toBe(200);
+        expect(await db.prisma().accessToken.count()).toBe(0);
+        expect(await db.prisma().accessTokenRole.count()).toBe(0);
+    });
+
+    it("serializes role replacements and token creation per user (row lock)", async () => {
+        const {server} = await withOwner({roles: ["editor", "viewer"]});
+        const {userService, accessTokenService} = server.services;
+        const user = await userService.createUser("racer", BOB_PASSWORD);
+
+        // Without the lock both replacements diff against [] and the result merges to [editor, viewer].
+        for (let round = 0; round < 5; round++) {
+            await userService.setRoles(user.id, []);
+            await Promise.all([userService.setRoles(user.id, ["editor"]), userService.setRoles(user.id, ["viewer"])]);
+            const roles = (await userService.getById(user.id))!.roles.map(({role}) => role.name);
+            expect([["editor"], ["viewer"]]).toContainEqual(roles);
+        }
+
+        const input = {name: "t", fullAccess: true, roles: [], expiresAt: null, idleDays: null};
+        for (let i = 0; i < 24; i++) await accessTokenService.create(user.id, input);
+        const results = await Promise.allSettled([accessTokenService.create(user.id, input), accessTokenService.create(user.id, input)]);
+        expect(results.map(result => result.status).sort()).toEqual(["fulfilled", "rejected"]);
+        expect(await db.prisma().accessToken.count({where: {userId: user.id}})).toBe(25);
     });
 });
