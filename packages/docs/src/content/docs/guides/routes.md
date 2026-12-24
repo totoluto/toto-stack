@@ -96,7 +96,7 @@ Thrown errors and rejected handlers reach the central error handler. `respond()`
 
 ## Keep security middleware in the path
 
-All `/api` mutations need `X-CSRF-Token` unless authenticated with a Bearer API key. [apiFetch](/toto-stack/guides/client/) manages browser cookies and tokens. Unknown `/api` paths return JSON 404s.
+All `/api` mutations need `X-CSRF-Token` unless authenticated with a Bearer access token. [apiFetch](/toto-stack/guides/client/) manages browser cookies and tokens. Unknown `/api` paths return JSON 404s.
 
 `hooks.configureApp` runs **before** parsers, sessions, and CSRF. Use it only when that ordering is necessary, such as signed raw-body webhooks, and implement authentication yourself. Do not mount ordinary browser mutations there. See [request pipeline](/toto-stack/operate/configuration/#request-pipeline).
 

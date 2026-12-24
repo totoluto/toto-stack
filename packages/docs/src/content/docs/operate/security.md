@@ -197,22 +197,25 @@ State-changing requests (`POST`, `PUT`, `PATCH`, `DELETE`) under `/api` need an 
 
 **Your routes.** The CSRF middleware covers everything under `/api`. It does not cover routes you mount in `hooks.configureApp`, which run before the session and CSRF middleware and must protect themselves (for example signed webhooks).
 
-## API keys
+## Access tokens
 
-- **Issued by the user, not by admins.** A signed-in user issues a key with `POST /api/account/api-key`, confirming their password. Users created by an admin have no key, and the admin never sees one.
-- **Format.** `toto_` + 32 random bytes in base64url (43 characters). The prefix lets secret scanners recognise leaked keys.
-- **Storage.** Only the SHA-256 hash is stored, under a unique index. The plaintext appears once, in the issuing response.
-- **Lookup.** Lookup by hash is fast and needs no slow KDF, because the key has 256 bits of entropy. Malformed keys are rejected before any database query.
-- **One key per user.** Issuing a new key replaces the old one. `DELETE /api/account/api-key` revokes it. A **password change revokes it** too, as does deleting the user.
-- **Scope.** A key acts as its user, with the user's current roles. There are no scopes or expiry dates, and a key does not require MFA.
-- **Bearer-only.** Key-authenticated requests can't use session endpoints.
+- **Created by the user, not by admins.** A signed-in user creates a token with `POST /api/account/tokens` from a session, confirming their password. Users created by an admin have none, and an admin never sees one. A token can't create or delete tokens.
+- **Format.** `toto_` + 32 random bytes in base64url (43 characters). The prefix lets secret scanners recognise leaked tokens.
+- **Storage.** Only the SHA-256 hash is stored, under a unique index. The plaintext appears once, in the creating response.
+- **Lookup.** Lookup by hash is fast and needs no slow KDF, because the token has 256 bits of entropy. Malformed tokens are rejected before any database query. Last use is written only for accepted requests, at most every 5 minutes, so a refused request never extends an idle token.
+- **Roles.** A token has either all of its user's current roles (`fullAccess`) or a chosen subset. The subset is stored as references to the user's own `UserRole` rows (`AccessTokenRole`), so the database removes a role from every token when it is taken from the user or deleted; changing a user's roles only deletes the removed rows, so kept roles stay on their tokens. A token never has more than its user.
+- **MFA.** Decided by the user's roles, not the token's: a user whose roles require MFA and who has none can't authenticate with any token.
+- **Expiry.** Never, a fixed date, or a number of days after the last use (devices). Expired tokens stop authenticating at once and stay listed until deleted.
+- **Revocation.** `DELETE /api/account/tokens/:id` deletes one. A **password change deletes all of them**, as does deleting the user. At most 25 per user.
+- **Bearer-only.** Token-authenticated requests can't use session endpoints, change the password, turn MFA off or manage tokens. A token's roles can be narrower than its user's, so account-wide security decisions never run on them.
+- **Serialized per user.** Creating a token, replacing a user's roles and changing the password lock the user's row first. Concurrent role replacements can't merge into a set nobody asked for, the 25-token limit holds, and token creation checks that the password it confirmed is still current.
 
 ## Passwords
 
 - **Hashing.** Argon2id via [`@node-rs/argon2`](https://www.npmjs.com/package/@node-rs/argon2), the RustCrypto implementation, with the OWASP baseline parameters: **m = 19 MiB (19456 KiB), t = 2, p = 1**.
   - Hashes are standard PHC strings: `$argon2id$v=19$m=19456,t=2,p=1$<salt>$<hash>`.
   - Passwords are NFC-normalised, and there is no 72-byte limit.
-  - The parameters are configurable (`security.passwordHashing.{memoryCost,timeCost,parallelism}`). A hash with other parameters is rehashed at the user's next successful login, so raising them upgrades accounts gradually. A `memoryCost` below the baseline logs a production warning.
+  - The parameters are configurable (`security.passwordHashing.{memoryCost,timeCost,parallelism}`). A hash with other parameters is rehashed at the user's next successful login, so raising them upgrades accounts gradually. The upgrade only replaces the hash it verified, so it can't undo a password change that happened meanwhile. A `memoryCost` below the baseline logs a production warning.
 - **Only Argon2id.** A stored value that isn't an `$argon2id$` hash is treated as invalid credentials: no work is done and the login simply fails.
 - **Stored-hash caps.** Argon2id hashes with t > 16, p > 16, or memory above 256 MiB (or above the configured `memoryCost`, if that is higher) are rejected without being computed, so a tampered row can't demand gigabytes or minutes.
 - **Event loop and load shedding.** Hashing runs on the libuv threadpool, so it never blocks the event loop.
@@ -229,8 +232,9 @@ State-changing requests (`POST`, `PUT`, `PATCH`, `DELETE`) under `/api` need an 
 - **Drift.** Codes from **±1 step** are accepted.
 - **Replay protection.** The accepted step is stored per user (`otpLastUsedStep`) with a conditional update. A code, or an older one, can't be used twice, even by two concurrent requests or on two instances.
 - **Enrollment.** The QR code carries an `otpauth://` URI with the issuer (`TOTP_ISSUER`, default: the host of the first allowed origin).
-- **Changes.** Enabling MFA requires the password and a valid code. Disabling it requires both again. Either change signs out the user's other sessions.
-- **Who has MFA.** It is mandatory for owners, admins and the app roles in `security.mfaRoles` (`requiresMfa(roles, mfaRoles)` in `toto-stack/shared`; `GET /api/users` returns `mfaRoles`, `GET /api/account` returns `mfaRequired`), and optional for other users. Such a user without MFA gets `mfa-setup` after the password step and is signed in only after enrolling through `POST /api/auth/login/enroll`; until then, their sessions and API keys don't authenticate, also when a user is promoted, or a role is added to `mfaRoles`, outside the API. They can't turn MFA off (`403 MFA_REQUIRED`).
+- **Changes.** Enabling MFA requires the password and a valid code. Disabling it requires both again. Either change signs out the user's other sessions in the same transaction, as a password change does (with the user's access tokens), so a failure can't leave the change made but the old sessions working.
+- **Pending secrets.** A secret waiting for its first code (setup, enrollment at sign-in, account MFA) sits in the session row for up to 10 minutes; with `OTP_ENCRYPTION_KEY` it is sealed there like the stored one.
+- **Who has MFA.** It is mandatory for owners, admins and the app roles in `security.mfaRoles` (`requiresMfa(roles, mfaRoles)` in `toto-stack/shared`; `GET /api/users` returns `mfaRoles`, `GET /api/account` returns `mfaRequired`), and optional for other users. Such a user without MFA gets `mfa-setup` after the password step and is signed in only after enrolling through `POST /api/auth/login/enroll`; until then, their sessions and access tokens don't authenticate, also when a user is promoted, or a role is added to `mfaRoles`, outside the API. They can't turn MFA off (`403 MFA_REQUIRED`).
 - **Enrollment at first sign-in is password-gated.** Whoever knows the password of an owner or admin who hasn't enrolled yet can enroll their own authenticator. Give new admins a strong initial password over a trusted channel and have them sign in promptly.
 
 **Encryption at rest.** With `OTP_ENCRYPTION_KEY` (32 random bytes, hex or base64), TOTP secrets and notification channel settings (webhook URLs, bot tokens) are stored as `enc:v1:<iv>.<tag>.<ciphertext>`, using AES-256-GCM with a random 96-bit IV, a 128-bit tag and associated data per column. Notification channels require the key; TOTP secrets don't.
@@ -298,7 +302,7 @@ The global flood guard always stays in memory per instance. The thresholds are c
 - Sessions, including revocations.
 - The setup state and the setup lock.
 - The TOTP replay guard.
-- Users, roles and API keys.
+- Users, roles and access tokens.
 
 **Per instance:**
 
@@ -315,12 +319,12 @@ All instances must share the same `SESSION_SECRET` (cookie signatures, anonymous
 ## Logging and errors
 
 **Notification channels.** Users point the server at destinations of their choice, so personal channels are limited:
-- URLs of personal channels must resolve to public addresses. Loopback, private, link-local, CGNAT and other reserved ranges are refused when the channel is saved and again before every request; redirects aren't followed. Shared channels, managed by admins, may use the local network (ntfy, Gotify or Home Assistant on the LAN). A DNS answer that changes between that check and the request isn't caught.
+- URLs of personal channels must resolve to public addresses. Loopback, private, link-local, CGNAT and other reserved ranges are refused when the channel is saved, before every request and again when the connection is opened: the request connects to exactly the addresses that passed the check, so a DNS answer that changes in between (rebinding) can't reach the local network. IPv6 forms that embed an IPv4 address (IPv4-compatible, NAT64, 6to4, Teredo) count as non-public. Redirects aren't followed. Shared channels, managed by admins, may use the local network (ntfy, Gotify or Home Assistant on the LAN).
 - Email channels receive nothing until the address is confirmed through a link that works only for the signed-in owner of the channel, so the app can't be used to mail strangers. Test sends and confirmation emails are limited to 10 per user in 10 minutes.
 - A channel turns itself off after 10 failed deliveries in a row.
 
 **Logs:**
-- No passwords, password hashes, session ids, CSRF tokens, API keys or TOTP secrets are logged. The generated setup token is written to stderr directly, not to the logger.
+- No passwords, password hashes, session ids, CSRF tokens, access tokens or TOTP secrets are logged. The generated setup token is written to stderr directly, not to the logger.
 - Rate-limit logs contain hashed account keys.
 - Notification failures are logged server-side and stored on the channel (`lastError`, at most 300 characters), which only the channel's managers see. They can contain the remote service's response text, never the channel's URL or token.
 - Every request has a random `X-Request-Id`, never taken from the client, which is included in JSON logs.
@@ -340,7 +344,7 @@ The stack uses only established primitives and libraries. It contains no custom 
 | TOTP (RFC 6238) | otplib v13 (`@otplib/totp`, `@otplib/plugin-crypto-node`, `@otplib/plugin-base32-scure`) |
 | TOTP secrets at rest | AES-256-GCM (`node:crypto`), 96-bit random IV, 128-bit tag, fixed associated data |
 | Anonymous CSRF tokens, device cookies, pending-MFA credential fingerprint | HMAC-SHA256 (`node:crypto`) with HKDF-SHA256 subkeys of `SESSION_SECRET` (`crypto.hkdfSync`) |
-| API keys, setup-token comparison | SHA-256 (`node:crypto`) |
+| Access tokens, setup-token comparison | SHA-256 (`node:crypto`) |
 | All secret comparisons | `crypto.timingSafeEqual` |
 | Random tokens, salts, ids | `crypto.randomBytes` / `randomUUID` |
 | Session cookie signature | express-session |
@@ -348,10 +352,10 @@ The stack uses only established primitives and libraries. It contains no custom 
 ## Known limitations and deferred items
 
 **Accounts and credentials:**
-- **No account recovery.** There is no password reset, no email verification and no MFA recovery codes, and admins can't reset another user's MFA or API key.
+- **No account recovery.** There is no password reset, no email verification and no MFA recovery codes, and admins can't reset another user's MFA or see or delete their access tokens.
   - A user who loses their authenticator needs database intervention ([Troubleshooting](/toto-stack/maintain/troubleshooting/#a-user-lost-their-authenticator)).
   - Keep the owner's TOTP secret backed up.
-- **API keys:** one per user, no scopes, no expiry, no last-used tracking.
+- **Access tokens:** roles are the only restriction (no per-route scopes or IP ranges), and admins can't list or revoke other users' tokens.
 - **MFA for app roles.** MFA is required for owners and admins; requiring it for app-defined roles isn't configurable yet.
 - **Fixed policy constants.** Rate-limit thresholds and the password length policy aren't configurable yet. The Argon2id parameters and the hashing queue are configurable.
 - **`OTP_ENCRYPTION_KEY` rotation** isn't supported (users re-enroll).

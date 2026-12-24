@@ -1,6 +1,6 @@
 ---
 title: Authentication
-description: Integrate owner setup, password and MFA sign-in, sessions, API keys, and roles.
+description: Integrate owner setup, password and MFA sign-in, sessions, access tokens, and roles.
 sidebar:
   order: 2
 ---
@@ -29,10 +29,10 @@ The shared `UserAuthState` values are `authenticated`, `login`, `otp`, `setup`, 
 
 ## Manage account security
 
-The generated **Settings** page shows MFA and API-key status and active sessions from the session-only `GET /api/account` endpoint. It supports password changes, MFA enrollment and disabling, API-key issuance/revocation, and password-confirmed revocation of another session. Use logout to end the current session. Session handles are opaque revocation identifiers, not login cookies.
+The generated **Settings** page shows MFA status, access tokens and active sessions from the session-only `GET /api/account` endpoint. It supports password changes, MFA enrollment and disabling, creating and deleting access tokens, and password-confirmed revocation of another session. Use logout to end the current session. Session handles are opaque revocation identifiers, not login cookies.
 
 - New passwords are 10–256 characters and stored with Argon2id. Sensitive account changes require the current password.
-- Password changes revoke the user's API key and other authenticated sessions. Old pending MFA logins cannot complete with a changed password.
+- Password changes delete the user's access tokens and sign out their other sessions. Old pending MFA logins cannot complete with a changed password.
 - Enabling or disabling MFA revokes other authenticated sessions; disabling requires both the password and a current code.
 - Logout destroys the current session. Absolute and idle timeouts end sessions server-side, even if a browser retains a cookie.
 
@@ -40,13 +40,13 @@ Defaults are a seven-day absolute lifetime and a 24-hour idle lifetime; activity
 
 There is **no password reset, email verification, or MFA recovery-code flow**. Back up the owner's authenticator access. Lost authenticators need [operator intervention](/toto-stack/maintain/troubleshooting/#a-user-lost-their-authenticator).
 
-## Authenticate automation with API keys
+## Authenticate automation with access tokens
 
-A signed-in user issues a key through `POST /api/account/api-key`, confirming their password. The plaintext key is returned only once; only its SHA-256 hash is stored. Issuing another key replaces the old one.
+A signed-in user creates tokens through `POST /api/account/tokens` (from a session, confirming their password), one per script, CI job or device. The plaintext is returned only once; only its SHA-256 hash is stored.
 
-Send it as `Authorization: Bearer <api-key>`. Bearer requests ignore session cookies, have no session fallback on failure, and skip CSRF. Session-oriented endpoints such as login, setup, logout, and MFA enrollment reject Bearer authentication with `BEARER_NOT_ALLOWED`.
+Send it as `Authorization: Bearer <token>`. Bearer requests ignore session cookies, have no session fallback on failure, and skip CSRF. Session-oriented endpoints such as login, setup, logout, MFA enrollment and token management reject Bearer authentication with `BEARER_NOT_ALLOWED`.
 
-Keys act with the user's current roles, without MFA, scopes, or expiry. Revoke with `DELETE /api/account/api-key`; password changes and user deletion revoke keys too. Keep keys in a secret store and out of URLs and logs.
+A token has all of the user's current roles, or only the ones picked at creation (a subset of the user's; taking a role from the user takes it from the token). It never expires, expires on a date, or expires a number of days after its last use. Delete one with `DELETE /api/account/tokens/:id`; a password change or deleting the user deletes all of them. Machines that need their own access get their own user with limited roles. Keep tokens in a secret store and out of URLs and logs.
 
 ## Roles
 

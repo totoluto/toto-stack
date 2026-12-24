@@ -37,7 +37,7 @@ Start with the conventions below before using an endpoint. Body schemas live in 
 - Schema-validated bodies are strict: unknown fields are rejected with **400 `VALIDATION_FAILED`**, and `details` is `[{path, message}]`.
 
 **Auth failures** (endpoints marked *signed in* or *admin*):
-- **401 `UNAUTHORIZED`** (`"Unauthorized access."`) when there is no valid session or API key.
+- **401 `UNAUTHORIZED`** (`"Unauthorized access."`) when there is no valid session or access token.
 - **403 `FORBIDDEN`** (`"Missing permissions"`) when the user lacks the role.
 
 **Overload.** Endpoints that check a password (login, setup start, and the account and users endpoints with password confirmation) can answer **503 `OVERLOADED`** with `Retry-After: 1` when too many password hashes are already queued (`security.passwordHashing`). Retry after a moment.
@@ -90,7 +90,7 @@ type WebResponse<T> = {
 | `BAD_REQUEST` | 400 | Malformed request (no more specific code). |
 | `INVALID_JSON` | 400 | The body is not valid JSON (`"Malformed JSON request body."`). |
 | `VALIDATION_FAILED` | 400 | The body failed schema validation; `details` lists `{path, message}` issues. |
-| `UNAUTHORIZED` | 401 | Not signed in: no, expired or ended session, or an invalid API key. |
+| `UNAUTHORIZED` | 401 | Not signed in: no, expired or ended session, or an invalid or expired access token. |
 | `FORBIDDEN` | 403 | Signed in, but missing the required role. |
 | `NOT_FOUND` | 404 | No such endpoint or resource (`"API endpoint does not exist"` under `/api`, `"Not Found"` elsewhere). |
 | `CONFLICT` | 409 | Conflicts with the current state (no more specific code). |
@@ -128,6 +128,9 @@ type WebResponse<T> = {
 | `CANNOT_DELETE_SELF` | 400 | |
 | `CANNOT_CHANGE_OWN_ROLES` | 400 | |
 | `USER_PROTECTED` | 403 | Owners can't be deleted or have their roles changed; admins can't delete or change admins. |
+| `TOKEN_NOT_FOUND` | 404 | No such access token, or another user's. |
+| `TOKEN_LIMIT` | 409 | The user already has 25 access tokens. |
+| `TOKEN_ROLE_NOT_OWNED` | 400 | A token can only get roles its user has. |
 | `NOTIFICATIONS_NOT_READY` | 503 | `OTP_ENCRYPTION_KEY` is unset, so notification channels can't be stored. |
 | `CHANNEL_NOT_FOUND` | 404 | No such notification channel, or one the user may not manage. |
 | `CHANNEL_LIMIT` | 409 | The owner already has 10 channels. |

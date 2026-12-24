@@ -1,6 +1,6 @@
 ---
 title: Account security
-description: Manage your password, API key, MFA enrollment, and individual sessions.
+description: Manage your password, access tokens, MFA enrollment, and individual sessions.
 sidebar:
   order: 3
 ---
@@ -21,8 +21,7 @@ sidebar:
       username: string,
       roles: string[],
       otpEnabled: boolean,
-      mfaRequired: boolean, // the roles require MFA (owner, admin, security.mfaRoles), so it can't be turned off
-      apiKeyEnabled: boolean
+      mfaRequired: boolean // the roles require MFA (owner, admin, security.mfaRoles), so it can't be turned off
     },
     sessions: [{
       id: string,
@@ -32,6 +31,16 @@ sidebar:
       createdAt: Date,
       lastSeenAt: Date,
       expiresAt: Date
+    }],
+    tokens: [{
+      id: number,
+      name: string,
+      fullAccess: boolean,     // all of the user's roles, also ones granted later
+      roles: string[],         // without fullAccess: the roles the token may use
+      expiresAt: Date | null,  // null: never expires
+      idleDays: number | null, // set: expiresAt moves to last use + idleDays
+      lastUsedAt: Date | null,
+      createdAt: Date
     }]
   }
 }
@@ -39,7 +48,7 @@ sidebar:
 
 Dates are serialized as ISO 8601 strings in JSON. Only sessions belonging to the caller with `expiresAt > now` are listed, newest `lastSeenAt` first. `current` identifies the session making the request. The credential flags reflect the stored account state.
 
-Session `id` is an opaque handle: SHA-256 of the raw session ID, encoded as base64url. Pass it as `sessionID` to the revocation endpoint below. Neither raw session IDs nor session payloads, passwords, API-key hashes or OTP secrets are returned.
+Session `id` is an opaque handle: SHA-256 of the raw session ID, encoded as base64url. Pass it as `sessionID` to the revocation endpoint below. Neither raw session IDs nor session payloads, passwords, tokens, token hashes or OTP secrets are returned. Tokens are listed newest first, expired ones included until they are deleted.
 
 Anonymous requests receive **401 `UNAUTHORIZED`**. Bearer authentication is not supported: a valid Bearer request receives **400 `BEARER_NOT_ALLOWED`**, including requests that also carry a session cookie.
 
@@ -51,19 +60,35 @@ Endpoints that take `password` or `currentPassword` check the caller's existing 
 
 ### `POST /api/account/password`
 
-Body: `{currentPassword, newPassword}`. `newPassword` is 10–256 characters.
+*Session only.* Body: `{currentPassword, newPassword}`. `newPassword` is 10–256 characters.
 
-200 `"Password updated"`. It also **revokes the user's API key** and signs out the user's **other sessions**.
+200 `"Password updated"`. It also **deletes all of the user's access tokens** and signs out the user's **other sessions**.
 
-### `POST /api/account/api-key`
+## Access tokens
 
-Body: `{password}`. Issues a new API key, replacing any previous one.
+Bearer credentials for scripts, CI and devices: `Authorization: Bearer <token>`. A token acts as its user, with either all of the user's current roles (`fullAccess`) or the roles it was given. Those point at the user's own role assignments, so taking a role from the user takes it from the token too, and a new role reaches only full-access tokens. The MFA rule follows the user's roles: if they require MFA and the user has none, no token of theirs authenticates. Creating and deleting tokens, changing the password and turning MFA off need a session: a token can't manage tokens or the account's credentials.
 
-200 `data: {apiKey}`. The key is `toto_` followed by 43 base64url characters. It is shown **only in this response**; only its SHA-256 hash is stored.
+### `POST /api/account/tokens`
 
-### `DELETE /api/account/api-key`
+*Session only.* Body: `{password, name, fullAccess, roles, expiresAt, idleDays}`.
 
-No body. 200 `"API key revoked"`. This endpoint does not require password confirmation.
+- `name`: 1–100 characters.
+- `roles`: role names the user has; ignored with `fullAccess: true`. Without full access and without roles, the token can only use what every signed-in user can.
+- Expiry: `expiresAt` (an ISO 8601 date in the future), or `idleDays` (1–3650: the token expires that many days after its last use, for devices), or both `null` (never expires).
+
+| Response | When |
+|---|---|
+| 201 `data: {id, token}` | Created. The token is `toto_` followed by 43 base64url characters, shown **only in this response** (sent with `Cache-Control: no-store`); only its SHA-256 hash is stored. |
+| 403 `PASSWORD_CONFIRMATION_FAILED` | Wrong password, or the password changed between the check and the insert. |
+| 400 `VALIDATION_FAILED` | Both expiry fields set, `expiresAt` in the past, or an invalid field. |
+| 400 `TOKEN_ROLE_NOT_OWNED` | A role in `roles` isn't one of the user's. |
+| 409 `TOKEN_LIMIT` | The user already has 25 tokens. |
+
+Creation, role changes and password changes of one user run one after another (they lock the user's row), so the limit holds under concurrent requests and a token can't outlive a password change. Last use is recorded only for requests the token authenticated, at most every 5 minutes, so `lastUsedAt` and an idle token's `expiresAt` can lag by that much.
+
+### `DELETE /api/account/tokens/:id`
+
+*Session only.* No body, no password confirmation. 200 `"Access token deleted"`, or **404 `TOKEN_NOT_FOUND`** when the id is malformed, unknown or another user's.
 
 ### `POST /api/account/mfa/start`
 
@@ -89,7 +114,7 @@ Rate limits per 10 minutes: 20 per IP, 5 per account and IP, and 10 per account.
 
 ### `POST /api/account/mfa/disable`
 
-Body: `{password, token}`, the password plus a current 6-digit TOTP code.
+*Session only.* Body: `{password, token}`, the password plus a current 6-digit TOTP code.
 
 | Response | When |
 |---|---|
@@ -110,4 +135,4 @@ Body: `{password, sessionID}`, the current password plus the opaque `sessions[].
 
 ## Source
 
-[AccountRoute](https://github.com/totoluto/toto-stack/blob/master/packages/stack/src/routes/api/account/AccountRoute.ts) and [UserService](https://github.com/totoluto/toto-stack/blob/master/packages/stack/src/libs/services/UserService.ts).
+[AccountRoute](https://github.com/totoluto/toto-stack/blob/master/packages/stack/src/routes/api/account/AccountRoute.ts), [UserService](https://github.com/totoluto/toto-stack/blob/master/packages/stack/src/libs/services/UserService.ts) and [AccessTokenService](https://github.com/totoluto/toto-stack/blob/master/packages/stack/src/libs/services/AccessTokenService.ts).
