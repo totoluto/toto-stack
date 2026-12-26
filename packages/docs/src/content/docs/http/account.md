@@ -66,7 +66,7 @@ Endpoints that take `password` or `currentPassword` check the caller's existing 
 
 ## Access tokens
 
-Bearer credentials for scripts, CI and devices: `Authorization: Bearer <token>`. A token acts as its user, with either all of the user's current roles (`fullAccess`) or the roles it was given. Those point at the user's own role assignments, so taking a role from the user takes it from the token too, and a new role reaches only full-access tokens. The MFA rule follows the user's roles: if they require MFA and the user has none, no token of theirs authenticates. Creating and deleting tokens, changing the password and turning MFA off need a session: a token can't manage tokens or the account's credentials.
+Bearer credentials for scripts, CI and devices: `Authorization: Bearer <token>`. A token acts as its user, with either all of the user's current roles (`fullAccess`) or the roles it was given. Those point at the user's own role assignments, so taking a role from the user takes it from the token too, and a new role reaches only full-access tokens. The MFA rule follows the user's roles: if they require MFA and the user has none, no token of theirs authenticates. Creating and deleting tokens, changing the password and turning MFA off need a session: a token can't manage tokens or the account's credentials. The one exception: a token can delete itself, so a device can sign out.
 
 ### `POST /api/account/tokens`
 
@@ -85,6 +85,15 @@ Bearer credentials for scripts, CI and devices: `Authorization: Bearer <token>`.
 | 409 `TOKEN_LIMIT` | The user already has 25 tokens. |
 
 Creation, role changes and password changes of one user run one after another (they lock the user's row), so the limit holds under concurrent requests and a token can't outlive a password change. Last use is recorded only for requests the token authenticated, at most every 5 minutes, so `lastUsedAt` and an idle token's `expiresAt` can lag by that much.
+
+### `DELETE /api/account/tokens/current`
+
+*Bearer only.* Deletes the access token the request is authenticated with, e.g. when an app signs out. No body, no password confirmation.
+
+| Response | When |
+|---|---|
+| 200 `"Access token deleted"` | Deleted; the token stops working immediately. |
+| 400 `BEARER_REQUIRED` | Called without an access token (with a session). |
 
 ### `DELETE /api/account/tokens/:id`
 

@@ -62,7 +62,7 @@ export class AccountRoute extends BaseRoute {
             return respond(res, 200, "success", "Password updated");
         });
 
-        // Token management needs a session: a token can't create or delete tokens.
+        // Token management needs a session: a token can't create or delete tokens, only delete itself (below).
         this.post("/tokens", createAccessTokenSchema, async (req, res, {password, expiresAt, ...input}) => {
             rejectBearer(req);
             const user = await confirmPassword(req, res, password);
@@ -71,6 +71,19 @@ export class AccountRoute extends BaseRoute {
             const created = await accessTokens.create(user.id, {...input, expiresAt: expiresAt === null ? null : new Date(expiresAt)}, user.password);
             res.setHeader("Cache-Control", "no-store");
             return respond(res, 201, "success", "Access token created", created);
+        });
+
+        // A device signing out. Registered before /tokens/:id, which would take "current" as an id.
+        this.delete("/tokens/current", async (req, res) => {
+            const user = this.currentUser(req);
+            if (!user.token) {
+                throw new AppError(400, "This endpoint deletes the access token it is called with; send it with Authorization: Bearer.", {code: ErrorCode.BEARER_REQUIRED});
+            }
+            if (!(await accessTokens.revoke(user.id, user.token.id))) {
+                return sendError(res, 404, "Access token not found.", {code: ErrorCode.TOKEN_NOT_FOUND});
+            }
+
+            return respond(res, 200, "success", "Access token deleted");
         });
 
         this.delete("/tokens/:id", async (req, res) => {

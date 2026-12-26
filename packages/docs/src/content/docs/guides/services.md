@@ -102,6 +102,7 @@ createServer({prisma, notifications: {events, channelTypes: () => ({push})}});
 
 - `fields` become the form in the settings. Values are strings; `url` fields must be http(s), `email` fields addresses. A type with an `email` field delivers nothing until the address is confirmed through the link mailed to it.
 - `secret` fields are never sent back to the browser in full.
+- `send` gets the payload from `notify()` plus `event` (the event key, unset for test sends) and the payload's optional `ref`, which says what it is about (e.g. `"monitor/8"`) so an app can open it. The built-in handlers show neither.
 - `createHandler` returns an object with `send(payload): Promise<void>` that rejects when delivery fails. Throw a `TypeError` for invalid settings: users see its message. Pass `options.publicOnly` on to HTTP requests (the built-in handlers take it as an option): it keeps personal channels off the server's local network. A custom handler that makes its own requests must check the address it connects to, not only the URL beforehand, or DNS rebinding gets around the check.
 
 Channel settings are stored encrypted with `OTP_ENCRYPTION_KEY`; without it, channels can't be added. The handler classes (`DiscordHandler`, `SlackHandler`, `TelegramHandler`, `EmailHandler`, `GenericWebhookHandler`, `NtfyHandler`, `GotifyHandler`) are exported for your own types: they validate their settings at construction, time out after 5 s (`{timeoutMs}`), don't follow redirects and escape text for each target's markup.

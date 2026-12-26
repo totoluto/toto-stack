@@ -191,6 +191,14 @@ describe("notificationService.notify", () => {
         expect(sent).toEqual([]);
     });
 
+    it("hands the event key and the ref to the channel handlers", async () => {
+        const {server, admin, sent} = await setup();
+        await admin.post("/api/notifications/channels", channel("shared", "ops"));
+
+        await server.services.notificationService.notify("monitor.down", {title: "Down", message: "gitea", ref: "monitor/8", event: "spoofed"});
+        expect(sent[0].payload).toMatchObject({event: "monitor.down", ref: "monitor/8"});
+    });
+
     it("rejects undeclared events and levels", async () => {
         const {server} = await setup();
         const {notificationService} = server.services;

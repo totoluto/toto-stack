@@ -45,6 +45,8 @@ export const ErrorCode = {
     ORIGIN_NOT_ALLOWED: "ORIGIN_NOT_ALLOWED",
     /** 400: a session endpoint was called with an `Authorization: Bearer` header. */
     BEARER_NOT_ALLOWED: "BEARER_NOT_ALLOWED",
+    /** 400: an endpoint that acts on the calling access token (DELETE /api/account/tokens/current) was called without one. */
+    BEARER_REQUIRED: "BEARER_REQUIRED",
 
     // First-run setup
     /** 403: setup is already completed. */
