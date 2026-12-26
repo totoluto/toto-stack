@@ -130,7 +130,7 @@ export class NotificationService {
             return !this.needsConfirmation(channel.type) || channel.verifiedAt !== null;
         });
 
-        return this.deliver(recipients, payload);
+        return this.deliver(recipients, {...payload, event});
     }
 
     /**

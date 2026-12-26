@@ -5,6 +5,10 @@ export interface NotificationPayload {
     metadata?: Record<string, unknown>;
     /** Default: the time NotificationService sends it. */
     timestamp?: Date;
+    /** What it is about, for channels that open it in an app (e.g. "monitor/8"). The built-in handlers don't show it. */
+    ref?: string;
+    /** The event key; `notify()` sets it (unset for test sends). The built-in handlers don't show it. */
+    event?: string;
 }
 
 /**
