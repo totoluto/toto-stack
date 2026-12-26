@@ -110,6 +110,7 @@ type WebResponse<T> = {
 | `CSRF_INVALID` | 403 | Missing or invalid `X-CSRF-Token`. Fetch a new token from `GET /api/auth/csrf` and retry (`apiFetch` does this). |
 | `ORIGIN_NOT_ALLOWED` | 403 | The `Origin` header isn't in the allowlist. |
 | `BEARER_NOT_ALLOWED` | 400 | A session-only endpoint was called with `Authorization: Bearer`. |
+| `BEARER_REQUIRED` | 400 | An endpoint acting on the calling access token was called without one. |
 | `SETUP_COMPLETED` | 403 | Setup is already done (also when a concurrent setup won). |
 | `SETUP_TOKEN_INVALID` | 403 | Wrong setup token. |
 | `SETUP_TOKEN_CHANGED` | 403 | The setup token changed since `/setup/start` (for example a restart with a generated token); start again. |

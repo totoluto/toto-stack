@@ -149,6 +149,22 @@ describe("access tokens (H11)", () => {
         expect((await me(token)).body.data.user).toBeNull();
     });
 
+    it("lets a token delete itself, and only itself", async () => {
+        await createAlice();
+        const alice = await loginAgent(app, "alice", ALICE_PASSWORD);
+        const phone = await createToken(alice, {name: "phone", idleDays: 90});
+        const laptop = await createToken(alice, {name: "laptop", fullAccess: false, roles: []});
+        const signOut = (token: string) => request(app).delete("/api/account/tokens/current").set("Authorization", `Bearer ${token}`);
+
+        expect((await del(alice, "/api/account/tokens/current")).body.code).toBe("BEARER_REQUIRED");
+
+        const res = await signOut(laptop);
+        expect(res.status).toBe(200);
+        expect((await me(laptop)).body.data.user).toBeNull();
+        expect((await me(phone)).body.data.user.username).toBe("alice");
+        expect((await signOut(laptop)).status).toBe(401);
+    });
+
     it("deletes only the caller's own tokens", async () => {
         await createAlice();
         const alice = await loginAgent(app, "alice", ALICE_PASSWORD);
