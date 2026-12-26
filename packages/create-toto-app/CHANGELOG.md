@@ -1,5 +1,13 @@
 # create-toto-app
 
+## 3.2.0
+
+### Minor Changes
+
+- Channel handlers get the event key (`payload.event`, set by `notify()`) and an optional `payload.ref` that says what the notification is about (e.g. `"monitor/8"`), so a channel type for an app can open the right screen. The built-in handlers show neither. [#85](https://github.com/totoluto/toto-stack/pull/85) by [@totoluto](https://github.com/totoluto)
+
+- `DELETE /api/account/tokens/current` lets an access token delete itself, so a device can sign out without a session. Called without a token it answers 400 `BEARER_REQUIRED`. [#85](https://github.com/totoluto/toto-stack/pull/85) by [@totoluto](https://github.com/totoluto)
+
 ## 3.1.0
 
 ### Minor Changes
